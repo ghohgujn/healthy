@@ -171,7 +171,7 @@
       await dropPush(); try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
       me = null; justReg = false;
       if (saved) {
-        const name = ''; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.save(); HF.photos?.clear();
+        const name = ''; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.media?.clear(); HF.save(); HF.photos?.clear();
         for (const k of ['hf.syncAt', 'hf.ref', 'hf.refPost']) try { localStorage.removeItem(k); } catch {}
         HF.render(); HF.toast('Вы вышли. Дневник сохранён в облаке — войдите, и он вернётся');
       } else HF.toast('Вы вышли. Нет связи — дневник оставлен на этом телефоне, чтобы ничего не потерять', null, null, 7000);
@@ -210,6 +210,7 @@
   async function syncUp() {
     const el = $('#syncInfo');
     try {
+      await HF.hydrated;   // пока превью не подгрузились с телефона, в облако не пишем — иначе копия ушла бы без фото
       // фото старше 30 дней в облако не шлём — иначе за пару месяцев копия упирается в лимит
       await putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) });
       if (el) el.textContent = `Копия сохранена ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
@@ -230,6 +231,7 @@
   async function pullMerge(force) {
     if (!me || DEMO) return;
     try {
+      await HF.hydrated;
       const r = await api(`/api/sync?since=${force ? 0 : syncAt()}`);
       if (r.unchanged || !r.data) return;
       if (r.data.owner && r.data.owner !== me.id) return;
@@ -247,6 +249,7 @@
   // При входе: если на телефоне дневник другого аккаунта — заменяем облачным; иначе объединяем записи двух устройств.
   async function restoreIfEmpty() {
     try {
+      await HF.hydrated;
       const r = await api('/api/sync'), local = HF.db; lsSet('hf.syncAt', String(r.at || 0));
       const foreign = local.owner && local.owner !== me.id;
       if (!r.data) { if (foreign) { HF.db = HF.validDb({ days: {} }); HF.db.owner = me.id; HF.save(); HF.render(); } else { local.owner = me.id; syncUp(); } return; }

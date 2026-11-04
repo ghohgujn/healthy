@@ -77,8 +77,36 @@ CREATE INDEX IF NOT EXISTS users_og ON users (og);
 CREATE INDEX IF NOT EXISTS users_ref ON users (ref_by);
 CREATE INDEX IF NOT EXISTS posts_og ON posts (og);
 CREATE TABLE IF NOT EXISTS unfriended (who INTEGER NOT NULL, whom INTEGER NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (who, whom));`);
+db.exec(`CREATE TABLE IF NOT EXISTS user_sync (user_id INTEGER PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL)`);
+if (!db.prepare('PRAGMA table_info(users)').all().some(x => x.name === 'sync_digest')) db.exec('ALTER TABLE users ADD COLUMN sync_digest TEXT');
+// LD-6: медиа галерей — отдельный индекс вместо gallery LIKE '%id%' (полный проход по posts на каждую картинку)
+db.exec(`CREATE TABLE IF NOT EXISTS post_media (media TEXT PRIMARY KEY, post_id INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS post_media_post ON post_media (post_id);
+CREATE INDEX IF NOT EXISTS comments_media ON comments (media);
+CREATE INDEX IF NOT EXISTS reports_media ON reports (media);`);
 db.exec('PRAGMA optimize');
 const now = () => Date.now();
+// дайджест дневника: то, что нужно сводке дня и помощнику (10 последних дней без фото), — единицы килобайт вместо мегабайт
+function syncDigest(data) {
+  const keys = Object.keys(data.days || {}).sort().slice(-10), days = {}, health = {};
+  const arr = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object');   // битые данные одного человека не должны ронять сервер
+  for (const k of keys) { const d = data.days[k] && typeof data.days[k] === 'object' ? data.days[k] : {}; days[k] = { meals: arr(d.meals).map(m => ({ items: arr(m.items).map(i => ({ grams: i.grams, kcal_100: i.kcal_100, p_100: i.p_100, f_100: i.f_100, c_100: i.c_100, fat: i.fat, role: i.role })) })), water: +d.water || 0, acts: arr(d.acts), steps: +d.steps || 0 }; }
+  const hl = data.health && typeof data.health === 'object' ? data.health : {};
+  for (const k of Object.keys(hl).sort().slice(-10)) health[k] = hl[k];
+  const { avatar, ...profile } = data.profile && typeof data.profile === 'object' ? data.profile : {};
+  return JSON.stringify({ days, health, settings: data.settings && typeof data.settings === 'object' ? data.settings : {}, profile, weights: (Array.isArray(data.weights) ? data.weights : []).slice(-120) });
+}
+{ // разовая миграция старых строк users.sync → user_sync + дайджест
+  const ids = db.prepare('SELECT id FROM users WHERE sync IS NOT NULL').all().map(r => r.id), one = db.prepare('SELECT sync, sync_at FROM users WHERE id = ?');
+  const ins = db.prepare('INSERT OR REPLACE INTO user_sync (user_id, data, at) VALUES (?, ?, ?)'), up = db.prepare('UPDATE users SET sync = NULL, sync_digest = ? WHERE id = ?'); let n = 0;
+  db.exec('BEGIN'); for (const id of ids) { const r = one.get(id); let d = null; try { d = JSON.parse(r.sync); } catch {} ins.run(id, r.sync, r.sync_at || Date.now()); up.run(d ? syncDigest(d) : null, id); n++; } db.exec('COMMIT');
+  if (n) console.log('migrated sync rows:', n);
+  if (!db.prepare('SELECT 1 FROM post_media LIMIT 1').get()) {
+    const pm = db.prepare('INSERT OR IGNORE INTO post_media (media, post_id) VALUES (?, ?)'); db.exec('BEGIN');
+    for (const p of db.prepare('SELECT id, gallery FROM posts WHERE gallery IS NOT NULL').all()) for (const m of JSON.parse(p.gallery)) pm.run(m, p.id);
+    db.exec('COMMIT');
+  }
+}
 
 /* ---------------- helpers ---------------- */
 const send = (res, code, obj, headers = {}) => {
@@ -231,10 +259,10 @@ const msgText = (kind, body, meta) => kind === 'text' ? body.slice(0, 120) : kin
    Берём облачную копию дневника (её присылает телефон) и считаем «сегодня» теми же формулами, что и приложение. */
 const syncCache = new Map();   // user_id → { at, data }
 function syncOf(u) {
-  if (!u.sync) return null;
+  if (!u.sync_digest) return null;
   const hit = syncCache.get(u.id); if (hit && hit.at === u.sync_at) return hit.data;
-  let data = null; try { data = JSON.parse(u.sync); } catch {}
-  if (syncCache.size > 100) syncCache.clear();   // дневники с фото тяжёлые — много в памяти не держим
+  let data = null; try { data = JSON.parse(u.sync_digest); } catch {}
+  if (syncCache.size > 5000) syncCache.clear();   // дайджест — единицы КБ, держать все можно
   syncCache.set(u.id, { at: u.sync_at, data }); return data;
 }
 const FAT_SHARE = { none: 0, light: 0.03, heavy: 0.08, included: 0 }, FAT_CAP = { light: 10, heavy: 20 };
@@ -275,7 +303,7 @@ const inviter = code => code && /^[A-Za-z0-9_-]{6,16}$/.test(code) ? q('SELECT *
 const inviteFacts = u => ({ friends: q(`SELECT COUNT(*) n FROM friends WHERE (a = ? OR b = ?) AND status = 'accepted'`).get(u.id, u.id).n,
   posts: q('SELECT COUNT(*) n FROM posts WHERE user_id = ?').get(u.id).n, card: u.og ? `/media/${u.og}` : '' });
 // файл удаляем, только если на него больше ничто не ссылается: пост, галерея, превью, аватар, сообщение, комментарий, заявка
-const mediaInUse = id => Boolean(q('SELECT 1 FROM posts WHERE media = ? OR og = ? OR gallery LIKE ? LIMIT 1').get(id, id, `%"${id}"%`)
+const mediaInUse = id => Boolean((q('SELECT 1 FROM posts WHERE media = ? OR og = ? LIMIT 1').get(id, id) || q('SELECT 1 FROM post_media WHERE media = ?').get(id))
   || q('SELECT 1 FROM users WHERE avatar = ? OR og = ? LIMIT 1').get(id, id) || q('SELECT 1 FROM messages WHERE media = ? LIMIT 1').get(id)
   || q('SELECT 1 FROM comments WHERE media = ? LIMIT 1').get(id) || q('SELECT 1 FROM reports WHERE media = ? LIMIT 1').get(id));
 async function dropMedia(id) {
@@ -504,8 +532,18 @@ function aiBody(model, caption, image, withReasoning) {
 async function callAI(body, signal) {
   return fetch(`${AI_BASE}/chat/completions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' }, body });
 }
+// бюджет памяти на висящие распознавания: тело живёт в памяти до 42 с в ~4 копиях (буфер, строка, тело запроса к основной и запасной модели)
+const AI_INFLIGHT_BYTES = Number(process.env.AI_INFLIGHT_MB || 96) * 1048576; let aiInflight = 0;
 async function analyze(req, res) {
   if (!KEY) throw fail(500, 'Сервер не настроен: нет ключа нейросети');
+  const cl = +req.headers['content-length'] || 4_000_000;
+  if (cl > 4_000_000) throw fail(413, 'Слишком большой запрос');
+  const cost = cl * 4 + 65536;
+  if (aiInflight + cost > AI_INFLIGHT_BYTES) { res.setHeader('Retry-After', '5'); throw fail(503, 'Очередь распознавания занята. Попробуйте через несколько секунд.'); }
+  aiInflight += cost;
+  try { return await analyze0(req, res); } finally { aiInflight -= cost; }
+}
+async function analyze0(req, res) {
   const me = userOf(req), ip = ipOf(req);
   // гостю без аккаунта — попробовать, но не больше; общий дневной лимит гости могут занять не больше чем на 40%
   rate('ai:' + ip, me ? LIMIT : 10, 600_000);
@@ -635,7 +673,7 @@ async function serveMedia(req, res, id) {
   const isAvatar = q('SELECT 1 FROM users WHERE avatar = ? OR og = ?').get(id, id) || q("SELECT 1 FROM posts WHERE og = ? OR (media = ? AND vis = 'public')").get(id, id);
   const allowed = isAvatar || isAdmin(me) || (me && (m.owner === me.id ||
     q('SELECT 1 FROM messages WHERE media = ? AND (sender = ? OR recipient = ?)').get(id, me.id, me.id) ||
-    q('SELECT user_id, vis FROM posts WHERE media = ? OR gallery LIKE ?').all(id, `%"${id}"%`).some(p => canSeePost(me.id, p)) ||
+    q('SELECT user_id, vis FROM posts WHERE media = ? UNION ALL SELECT p.user_id, p.vis FROM post_media g JOIN posts p ON p.id = g.post_id WHERE g.media = ?').all(id, id).some(p => canSeePost(me.id, p)) ||
     q('SELECT p.user_id, p.vis FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.media = ?').all(id).some(p => canSeePost(me.id, p))));
   if (!allowed) { res.writeHead(403); return res.end(); }
   // файла может не оказаться на диске (ручная чистка, сбой) — тогда честный 404, а не повисший ответ
@@ -888,7 +926,8 @@ async function api(req, res, url) {
     const u = q('SELECT * FROM users WHERE id = ?').get(Number(dym[1])); if (!u) throw fail(404, 'Пользователь не найден');
     if (!(isCoachOf(me.id, u.id) || isAdmin(me))) throw fail(403, 'Дневник открыт только тренеру');
     const n = Math.max(1, Math.min(60, Math.trunc(+url.searchParams.get('days')) || 14));
-    let data = null; try { data = u.sync ? JSON.parse(u.sync) : null; } catch {}
+    const us = q('SELECT data FROM user_sync WHERE user_id = ?').get(u.id);
+    let data = null; try { data = us ? JSON.parse(us.data) : null; } catch {}
     if (!data?.days) return send(res, 200, { days: {}, weights: [], profile: null, settings: null, health: {}, synced: null, n });
     const from = shiftDay(dayKeyTz(now(), u.tz), -(n - 1)), days = {}, health = {};
     for (const [k, v] of Object.entries(data.days)) if (k >= from && v && typeof v === 'object') days[k] = { meals: objs(v.meals).map(m => ({ id: m.id, time: m.time, type: m.type, name: m.name, thumb: typeof m.thumb === 'string' ? m.thumb : '', portion: m.portion || 1, items: objs(m.items) })), water: +v.water || 0, acts: objs(v.acts), steps: +v.steps || 0 };
@@ -973,14 +1012,17 @@ async function api(req, res, url) {
     const cur = q('SELECT sync_at FROM users WHERE id = ?').get(me.id).sync_at || 0, base = req.headers['if-match'];
     if (base != null && base !== '' && Number(base) !== cur) return send(res, 409, { error: 'Копию обновило другое устройство', at: cur });
     const at = Math.max(now(), cur + 1);
-    q('UPDATE users SET sync = ?, sync_at = ? WHERE id = ?').run(raw, at, me.id);
+    db.exec('BEGIN'); try { q('INSERT INTO user_sync (user_id, data, at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, at = excluded.at').run(me.id, raw, at);
+      q('UPDATE users SET sync_at = ?, sync_digest = ? WHERE id = ?').run(at, syncDigest(parsed), me.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
     return send(res, 200, { ok: true, at });
   }
   if (p === '/api/sync' && M === 'GET') {
     const since = Number(url.searchParams.get('since') || 0);
     if (since) { const c = q('SELECT sync_at FROM users WHERE id = ?').get(me.id); if ((c.sync_at || 0) <= since) return send(res, 200, { unchanged: true, at: c.sync_at || 0 }); }
-    const r = q('SELECT sync, sync_at FROM users WHERE id = ?').get(me.id);
-    return send(res, 200, { data: r.sync ? JSON.parse(r.sync) : null, at: r.sync_at });
+    // отдаём сохранённый JSON как есть — без JSON.parse + JSON.stringify двух мегабайт
+    const r = q('SELECT data, at FROM user_sync WHERE user_id = ?').get(me.id);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(r ? `{"data":${r.data},"at":${r.at}}` : '{"data":null,"at":null}');
   }
   if (p === '/api/health' && M === 'GET') {
     const rows = q('SELECT date, steps, active_kcal, updated FROM health WHERE user_id = ? AND date >= ? ORDER BY date').all(me.id, String(url.searchParams.get('from') || '2000-01-01'));
@@ -1011,6 +1053,7 @@ async function api(req, res, url) {
     // мультипост «мой день»: до 10 фото, у каждого — своя карточка блюда в meta.meals
     const gal = (Array.isArray(b.gallery) ? b.gallery : []).slice(0, 9).map(String).filter(id => id !== m.id && q('SELECT 1 FROM media WHERE id = ? AND owner = ? AND type LIKE ?').get(id, me.id, 'image/%'));
     const r = q('INSERT INTO posts (user_id, media, caption, meta, created, vis, gallery) VALUES (?, ?, ?, ?, ?, ?, ?)').run(me.id, m.id, String(b.caption || '').slice(0, 500), meta, now(), b.vis === 'friends' ? 'friends' : 'public', gal.length ? JSON.stringify(gal) : null);
+    for (const g of gal) q('INSERT OR IGNORE INTO post_media (media, post_id) VALUES (?, ?)').run(g, Number(r.lastInsertRowid));
     return send(res, 200, { post: shapePost(q('SELECT * FROM posts WHERE id = ?').get(r.lastInsertRowid), me.id) });
   }
   if (p === '/api/feed' && M === 'GET') {
@@ -1035,7 +1078,7 @@ async function api(req, res, url) {
       q('DELETE FROM likes WHERE post_id = ?').run(post.id);
       q('DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE post_id = ?)').run(post.id);
       q('DELETE FROM comments WHERE post_id = ?').run(post.id);
-      q('DELETE FROM posts WHERE id = ?').run(post.id);
+      q('DELETE FROM posts WHERE id = ?').run(post.id); q('DELETE FROM post_media WHERE post_id = ?').run(post.id);
       for (const mid of ids) await dropMedia(mid);
       return send(res, 200, { ok: true });
     }
@@ -1315,7 +1358,7 @@ function dayStatsOf(data, date) {
 }
 const shiftDay = (k, n) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 function coachEvening(u, date, weekly) {
-  let data = null; try { data = u.sync ? JSON.parse(u.sync) : null; } catch {}   // без кэша: не держим чужие дневники в памяти
+  let data = null; try { data = u.sync_digest ? JSON.parse(u.sync_digest) : null; } catch {}
   if (!data?.days) return null;
   const d = dayStatsOf(data, date), lines = [];
   const week = Array.from({ length: 7 }, (_, i) => dayStatsOf(data, shiftDay(date, -i))).filter(x => x.meals);
@@ -1368,7 +1411,7 @@ async function coachTick() {
         }
         if (hour < 20 || hour >= 23 || q('SELECT 1 FROM coach_log WHERE user_id = ? AND day = ? AND kind = ?').get(id, today, 'day')) continue;
         q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, 'day');
-        const u = q('SELECT id, sync, sync_at FROM users WHERE id = ?').get(id);
+        const u = q('SELECT id, sync_digest, sync_at FROM users WHERE id = ?').get(id);
         const text = coachEvening(u, today, weekly); if (text) coachSay(id, text);
       } catch (e) { console.error('coach user', id, e.message); }
     }
@@ -1407,4 +1450,4 @@ http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.code && e.public ? e.code : 500, { error: e.public ? e.message : 'Ошибка сервера' });
     else res.end();
   }
-}).listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`healthy on :${PORT}, key ${KEY ? 'set' : 'MISSING'}, data ${DATA}`));
+}).setTimeout(0).on('listening', function () { this.headersTimeout = 15_000; this.requestTimeout = 120_000; }).listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`healthy on :${PORT}, key ${KEY ? 'set' : 'MISSING'}, data ${DATA}`));

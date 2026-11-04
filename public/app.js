@@ -16,7 +16,7 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') continue;
       const meals = (Array.isArray(v.meals) ? v.meals : []).filter(m => m && Array.isArray(m.items)).map(m => ({
         id: String(m.id || Math.random().toString(36).slice(2)), time: +m.time || Date.parse(k), type: String(m.type || 'Приём пищи'),
-        name: String(m.name || 'Блюдо'), thumb: typeof m.thumb === 'string' && m.thumb.startsWith('data:image/') ? m.thumb : '',
+        name: String(m.name || 'Блюдо'), thumb: typeof m.thumb === 'string' && m.thumb.startsWith('data:image/') ? m.thumb : '', ...(m.th ? { th: 1 } : {}),
         model: String(m.model || ''), portion: Math.max(0.1, Math.min(1, +m.portion || 1)), ...(+m.upd > 0 ? { upd: +m.upd } : {}),
         items: m.items.map(i => ({
           name: String(i.name || 'Продукт'), role: ['food', 'drink', 'sauce'].includes(i.role) ? i.role : 'food',
@@ -33,24 +33,72 @@
     const pr = d.profile && typeof d.profile === 'object' ? d.profile : {};
     const profile = { ...PROFILE0, ...pr, name: String(pr.name || '').slice(0, 30),
       avatar: typeof pr.avatar === 'string' && pr.avatar.startsWith('data:image/') ? pr.avatar : '' };
+    delete profile.avaIdb;
     const weights = (Array.isArray(d.weights) ? d.weights : []).filter(w => w && /^\d{4}-\d{2}-\d{2}$/.test(w.date) && +w.kg > 20 && +w.kg < 400).map(w => ({ date: w.date, kg: +w.kg }));
     const health = {};
     if (d.health && typeof d.health === 'object') for (const [k, v] of Object.entries(d.health)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v) health[k] = { steps: +v.steps || 0, active_kcal: +v.active_kcal || 0 };
     const tomb = (Array.isArray(d.tomb) ? d.tomb : []).map(String).slice(-1000);
     return { settings: { ...DEFAULTS, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) }, days, profile, weights, health, tomb, owner: d.owner || null };
   }
+  /* Хранение на телефоне.
+     localStorage (~5 МБ на сайт) — только цифры дневника: граммы, КБЖУ, вода, настройки. Это десятки КБ даже за годы.
+     Превью блюд и аватарка — в IndexedDB (там сотни МБ): раньше они лежали в localStorage и через пару недель с фото
+     память заканчивалась. В памяти приложения превью на месте (m.thumb), в localStorage вместо него отметка th: 1. */
+  const media = (() => {
+    let dbp = null, ok = 'indexedDB' in window;
+    const open = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open('hf-media', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const tx = async (mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction('m', mode), st = t.objectStore('m'), out = fn(st); t.oncomplete = () => res(out?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); };
+    return {
+      get ok() { return ok; },
+      put: (k, v) => tx('readwrite', st => st.put(v, k)).then(() => true).catch(() => { ok = false; return false; }),
+      all: () => tx('readonly', st => { const out = {}; const c = st.openCursor(); c.onsuccess = () => { const cur = c.result; if (cur) { out[cur.key] = cur.value; cur.continue(); } }; return { get result() { return out; } }; }).catch(() => ({})),
+      del: k => tx('readwrite', st => st.delete(k)).catch(() => {}),
+      clear: () => tx('readwrite', st => st.clear()).catch(() => {}),
+    };
+  })();
+  const inIdb = new Set();   // что уже лежит в IndexedDB — не переписываем каждый раз
+  let hydrated = false;
   try { const raw = localStorage.getItem(KEY); if (raw) db = validDb(JSON.parse(raw)) || db; } catch { /* in-memory */ }
-
-  function save() {
-    const write = () => localStorage.setItem(KEY, JSON.stringify(db));
-    try { write(); window.HFSocial?.onSave(); return true; } catch {
-      // free space: drop thumbnails older than 14 days, then retry once
-      const cutoff = Date.now() - 14 * 864e5;
-      for (const d of Object.values(db.days)) for (const m of d.meals) if (m.time < cutoff) m.thumb = '';
-      try { write(); return true; } catch { return false; }
+  // подгружаем превью и аватар из IndexedDB и разносим по записям; старые дневники с фото внутри — переносим туда при первом сохранении
+  const hydratedP = media.all().then(all => {
+    const live = new Set();
+    for (const d of Object.values(db.days)) for (const m of d.meals) {
+      const k = 't:' + m.id; live.add(k);
+      if (all[k]) { inIdb.add(k); if (!m.thumb) m.thumb = all[k]; m.th = 1; }
     }
+    if (all['avatar']) { inIdb.add('avatar'); if (!db.profile.avatar) db.profile.avatar = all['avatar']; }
+    hydrated = true;
+    for (const k of Object.keys(all)) if (k.startsWith('t:') && !live.has(k)) media.del(k);   // удалённые записи — убираем их фото
+    render(); window.HFSocial?.onHydrated?.();
+    let raw = ''; try { raw = localStorage.getItem(KEY) || ''; } catch {}
+    if (raw.length > 400_000) save();   // перенос старого «толстого» дневника
+  });
+  function packDb() {
+    // копия для localStorage: без картинок; новые картинки уходят в IndexedDB
+    const out = { ...db, profile: { ...db.profile }, days: {} };
+    for (const [k, d] of Object.entries(db.days)) out.days[k] = { ...d, meals: d.meals.map(m => {
+      if (!m.thumb) return m.th ? m : { ...m };
+      const key = 't:' + m.id;
+      if (media.ok && !inIdb.has(key)) { inIdb.add(key); media.put(key, m.thumb).then(okk => { if (!okk) inIdb.delete(key); }); }
+      return media.ok ? { ...m, thumb: '', th: 1 } : m;
+    }) };
+    if (db.profile.avatar && media.ok) { if (!inIdb.has('avatar') || lastAva !== db.profile.avatar) { inIdb.add('avatar'); lastAva = db.profile.avatar; media.put('avatar', db.profile.avatar); } out.profile.avatar = ''; out.profile.avaIdb = 1; }
+    return out;
   }
-  const STORAGE_FULL = 'Не сохранилось: память браузера заполнена. Сделайте экспорт в настройках.';
+  let lastAva = '';
+  function save() {
+    let ok = true;
+    try { localStorage.setItem(KEY, JSON.stringify(packDb())); }
+    catch {
+      // IndexedDB недоступен и место кончилось — без старых превью в локальной копии (в облаке и в памяти они остаются)
+      try { const p = packDb(), cutoff = Date.now() - 7 * 864e5; for (const d of Object.values(p.days)) d.meals = d.meals.map(m => m.time < cutoff ? { ...m, thumb: '' } : m); localStorage.setItem(KEY, JSON.stringify(p)); }
+      catch { ok = false; }
+    }
+    window.HFSocial?.onSave();   // в облако — в любом случае, даже если телефон не смог записать у себя
+    return ok;
+  }
+  // сюда почти не попадаем: если телефон всё же не смог записать — запись не потеряна, она в облаке и в открытом приложении
+  const STORAGE_FULL = 'Память телефона заполнена — запись сохранена в облаке';
 
   /* ---------- helpers ---------- */
   const $ = s => document.querySelector(s);
@@ -91,6 +139,7 @@
         // одна и та же запись правилась на двух устройствах — берём более позднюю правку
         const i = d.meals.findIndex(x => x.id === m.id);
         if (i >= 0 && (m.upd || 0) > (d.meals[i].upd || 0)) d.meals[i] = { ...m, thumb: m.thumb || d.meals[i].thumb };
+        else if (i >= 0 && !d.meals[i].thumb && m.thumb) d.meals[i].thumb = m.thumb;   // фото с другого устройства, а у нас его нет
       }
       for (const a of rd.acts) if (!have.has(a.id) && !tomb.has(a.id)) { d.acts.push(a); have.add(a.id); }
       // вода: побеждает последнее изменение (так её можно и уменьшить); у старых записей без отметки — максимум
@@ -1372,7 +1421,7 @@
   // фокус в поле внутри окна — iOS любит прокрутить саму страницу; возвращаем её на место
   document.addEventListener('focusin', e => { if (e.target.closest?.('.chat, .sheet-wrap, .uview')) setTimeout(() => { if (scrollY && stack.length) scrollTo(0, 0); syncViewport(); }, 60); });
 
-  window.HF = { photos, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal };
+  window.HF = { photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal };
 
   /* ---------- day rollover ---------- */
   function rollDay() {

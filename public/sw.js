@@ -12,12 +12,15 @@ self.addEventListener('fetch', e => {
   const nav = r.mode === 'navigate';
   if (!nav && !STATIC.test(u.pathname)) return;
   e.respondWith((async () => {
+    const c = await caches.open(SHELL), cached = () => c.match(nav ? '/' : u.pathname);
     try {
-      const res = await fetch(r);
-      if (res.ok && (!nav || u.pathname === '/')) { const c = await caches.open(SHELL); c.put(nav ? '/' : u.pathname, res.clone()).catch(() => {}); }
+      // сервер перезапускается или завис — не держим белый экран: через 4 с (страница) или по ответу 5xx берём сохранённую копию
+      const res = await fetch(r, nav ? { signal: AbortSignal.timeout(4000) } : undefined);
+      if (res.status >= 500) { const hit = await cached(); if (hit) return hit; }
+      if (res.ok && (!nav || u.pathname === '/')) c.put(nav ? '/' : u.pathname, res.clone()).catch(() => {});
       return res;
     } catch (err) {
-      const c = await caches.open(SHELL), hit = await c.match(nav ? '/' : u.pathname);
+      const hit = await cached();
       if (hit) return hit;
       throw err;
     }
