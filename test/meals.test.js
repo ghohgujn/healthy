@@ -35,3 +35,27 @@ test('дневник суммирует до округления, сохран�
   assert.equal(dayStats(db,'other').kcal,0);
   assert.equal(mealTotals([{ ...food, grams: 100, kcal_100: 170 }]).kcal,170);
 });
+
+import { preferences, dueReminder, monthScores } from '../server/habits.js';
+test('напоминания учитывают местное время, недавние записи, лимит воды и выбор человека', () => {
+  const now = 1765812000000;
+  const pref = preferences({ meals:true, water:true });
+  const due = (minute, d = {}) => dueReminder(pref, minute, d, 2000, now);
+  assert.equal(dueReminder(preferences(),750,{},2000,now), null);
+  assert.equal(due(750).kind,'meal1');
+  assert.equal(due(756, { meals:[{time:now-60000}] }), null);
+  assert.equal(due(760,{meals:[{time:now-3*3600000}]}).kind,'meal1');
+  assert.equal(due(630, { water:2000 }),null);
+  assert.equal(due(630, { waterAt:now-3600000 }),null);
+  assert.equal(due(960).kind,'water4');
+  assert.equal(due(300),null);
+  assert.equal(due(1325),null);
+  assert.equal(preferences({times:['03:00']}).times[0],'08:30');
+});
+test('доска разделяет месяцы, не поощряет голодание и игнорирует будущие даты', () => {
+  const day = kcal => ({ meals:[{items:[{grams:400,kcal_100:kcal/4}]}] });
+  const data = {days:{'2026-10-31':day(1900), '2026-11-01':day(300), '2026-11-02':day(2200), '2026-11-03':day(2000)}};
+  assert.deepEqual([...monthScores(data,'2026-11-02',globalThis.HFCalc)],[
+    ['2026-11',{hits:1,logged:2}],['2026-10',{hits:1,logged:1}],
+  ]);
+});

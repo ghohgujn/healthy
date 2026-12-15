@@ -2,6 +2,7 @@
 // Отдаёт сайт из ../public, проксирует фото в ProxyAPI (ключ только на сервере),
 // хранит аккаунты, друзей, сообщения, медиа и данные «Здоровья» в SQLite.
 import http from 'node:http';
+import { preferences, dueReminder, monthScores } from './habits.js';
 import { readFile, writeFile, stat, mkdir, unlink } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { join, extname, normalize } from 'node:path';
@@ -84,6 +85,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS post_media (media TEXT PRIMARY KEY, post_id 
 CREATE INDEX IF NOT EXISTS post_media_post ON post_media (post_id);
 CREATE INDEX IF NOT EXISTS comments_media ON comments (media);
 CREATE INDEX IF NOT EXISTS reports_media ON reports (media);`);
+db.exec(`CREATE TABLE IF NOT EXISTS habits (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, prefs TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS scores (user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, month TEXT, visibility TEXT NOT NULL,
+  hits INTEGER NOT NULL, logged INTEGER NOT NULL, PRIMARY KEY(user_id, month));
+CREATE INDEX IF NOT EXISTS scores_month ON scores(month, visibility);`);
 db.exec('PRAGMA optimize');
 const now = () => Date.now();
 // дайджест дневника: то, что нужно сводке дня и помощнику (10 последних дней без фото), — единицы килобайт вместо мегабайт
@@ -332,9 +337,9 @@ function dayKeyTz(t, tz) {
 }
 function clockTz(tz) {
   let f = tzClocks.get(tz || TZ);
-  if (!f) { try { f = new Intl.DateTimeFormat('en-GB', { timeZone: tz || TZ, hour: '2-digit', hourCycle: 'h23', weekday: 'short' }); } catch { f = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23', weekday: 'short' }); } if (tzClocks.size < 600) tzClocks.set(tz || TZ, f); }
+  if (!f) { try { f = new Intl.DateTimeFormat('en-GB', { timeZone: tz || TZ, hour: '2-digit', hourCycle: 'h23', minute: '2-digit', weekday: 'short' }); } catch { f = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23', minute: '2-digit', weekday: 'short' }); } if (tzClocks.size < 600) tzClocks.set(tz || TZ, f); }
   const parts = Object.fromEntries(f.formatToParts(new Date()).map(x => [x.type, x.value]));
-  return { hour: +parts.hour, weekday: parts.weekday };
+  return { hour: +parts.hour, minute: +parts.minute, weekday: parts.weekday };
 }
 const prevDay = k => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
 // огонёк считаем по истории переписки — результат кэшируем на 30 с и сбрасываем при новом сообщении
@@ -547,6 +552,11 @@ async function analyze(req, res) {
   aiInflight += cost;
   try { return await analyze0(req, res); } finally { aiInflight -= cost; }
 }
+function useAiBudget(me) {
+  const d = new Date().toISOString().slice(0, 10); if (d !== aiDay) { aiDay = d; aiCount = 0; aiAnon = 0; }
+  if (aiCount >= AI_DAILY || (!me && aiAnon >= AI_DAILY * 0.4)) { console.error('AI daily limit reached'); throw fail(503, 'Сегодня лимит распознаваний исчерпан. Попробуйте завтра.'); }
+  aiCount++; if (!me) aiAnon++;
+}
 async function analyze0(req, res) {
   const me = userOf(req), ip = ipOf(req);
   // гостю без аккаунта — попробовать, но не больше; общий дневной лимит гости могут занять не больше чем на 40%
@@ -561,9 +571,7 @@ async function analyze0(req, res) {
   if (image && (!/^data:image\/(jpeg|png|webp);base64,/.test(image) || image.length > 3_000_000)) throw fail(400, 'Нужна фотография JPEG/PNG до ~2 МБ');
   if (!image && caption.trim().length < 2) throw fail(400, 'Опишите, что вы съели');
   // считаем только запросы, которые действительно уйдут в нейросеть: пустые и битые лимит не съедают
-  const d = new Date().toISOString().slice(0, 10); if (d !== aiDay) { aiDay = d; aiCount = 0; aiAnon = 0; }
-  if (aiCount >= AI_DAILY || (!me && aiAnon >= AI_DAILY * 0.4)) { console.error('AI daily limit reached'); throw fail(503, 'Сегодня лимит распознаваний исчерпан. Попробуйте завтра.'); }
-  aiCount++; if (!me) aiAnon++;
+  useAiBudget(me);
   const primary = Object.hasOwn(MODELS, body.model) ? MODELS[body.model] : MODELS.fast, backup = primary === MODELS.gemini ? MODELS.fast : MODELS.gemini;
   const t0 = now();
   // одна попытка у одной модели: никогда не бросает, всегда возвращает итог — так их удобно гонять наперегонки
@@ -756,6 +764,56 @@ async function healthIngest(req, res, url) {
   send(res, 200, { ok: true, days: saved });
 }
 
+function getPrefs(uid) {
+  const row = q('SELECT prefs FROM habits WHERE user_id = ?').get(uid);
+  return row ? preferences(JSON.parse(row.prefs)) : preferences();
+}
+function updateScores(uid, data, tz, pref) {
+  if (!pref) pref = getPrefs(uid);
+  q('DELETE FROM scores WHERE user_id = ?').run(uid);
+  if (!data || pref.board === 'off') return;
+  for (const [month, score] of monthScores(data, dayKeyTz(now(), tz), HFCalc)) {
+    q('INSERT INTO scores(user_id, month, visibility, hits, logged) VALUES (?, ?, ?, ?, ?)')
+      .run(uid, month, pref.board, score.hits, score.logged);
+  }
+}
+function leaderboard(me, url) {
+  const month = url.searchParams.get('month') || dayKeyTz(now(), me.tz).slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw fail(400, 'Проверьте месяц');
+  const friends = url.searchParams.get('scope') === 'friends';
+  const byDays = url.searchParams.get('sort') === 'logged';
+  const order = byDays ? 's.logged DESC, s.hits DESC' : 's.hits DESC, s.logged DESC';
+  const filter = friends ? `(u.id = ? OR EXISTS (SELECT 1 FROM friends f WHERE f.a = min(u.id, ?) AND f.b = max(u.id, ?) AND f.status = 'accepted'))`
+    : "s.visibility = 'public'";
+  const rows = q(`SELECT u.id, u.name, s.hits, s.logged FROM scores s JOIN users u ON u.id = s.user_id
+      WHERE s.month = ? AND ${filter} AND ${byDays ? 's.logged' : 's.hits'} > 0
+      ORDER BY ${order}, u.id LIMIT 5`).all(month, ...(friends ? [me.id, me.id, me.id] : []));
+  return { month, rows };
+}
+async function advice(req, res, me) {
+  if (!KEY) throw fail(503, 'ИИ не настроен');
+  rate('advice:' + me.id, 8, 3600000);
+  rate('adviceip:' + ipOf(req), LIMIT, 600000);
+  const input = await json(req, 2048), facts = {};
+  for (const k of ['days','logged','kcal','p','f','c','goal','pGoal','lightDays','waterDays']) {
+    if (!Number.isInteger(input[k]) || input[k] < 0 || input[k] > 99999) throw fail(400, 'Проверьте сводку');
+    facts[k] = input[k];
+  }
+  if (![1,30].includes(facts.days) || !facts.logged || facts.logged > facts.days) throw fail(400,'Недостаточно данных');
+  useAiBudget(me);
+  const system = 'Ты помощник дневника питания. Напиши по-русски два коротких предложения: одно наблюдение по сводке, одно конкретное действие на следующий приём пищи или неделю с примером. Данные могут быть неполными. days=1 означает незавершённый день, иначе средние по logged дням с записями за 30 дней. lightDays — дни с единственной записью, waterDays — дни с записями воды. p,f,c — белок, жиры, углеводы в граммах. При неполных записях помоги уточнить учёт. Не придумывай факты и цифры, не давай медицинских советов, диет, целевых норм, советов сократить питание, худеть, компенсировать или доедать до нормы. Никакого Markdown.';
+  const body = JSON.stringify({ model: MODELS.fast.id, max_completion_tokens: 1200, messages: [
+    { role: 'system', content: system }, { role: 'user', content: JSON.stringify(facts) }] });
+  try {
+    const r = await callAI(body, AbortSignal.timeout(14000));
+    if (r.ok) {
+      const tip = contentText((await r.json()).choices?.[0]?.message?.content).trim();
+      if (tip && tip.length <= 700 && !/[<>]|https?:|голода|лекарств|диагноз|пропусти(?:ть|те) (?:обед|ужин|завтрак)/i.test(tip)) return send(res, 200, { tip });
+    }
+  } catch {}
+  throw fail(503, 'Не удалось получить совет');
+}
+
 /* ---------------- API ---------------- */
 async function api(req, res, url) {
   const p = url.pathname, M = req.method;
@@ -826,6 +884,42 @@ async function api(req, res, url) {
     return send(res, 200, { post: { id: post.id, title: x.title || '', kcal: x.kcal || 0, p: x.p || 0, f: x.f || 0, c: x.c || 0, day: !!x.day, card: `/media/${post.og || post.media}`, author: pub(a) } });
   }
   const me = need(req);
+  if (p === '/api/advice' && M === 'POST') return advice(req, res, me);
+  if (p === '/api/habits' && M === 'GET') return send(res, 200, getPrefs(me.id));
+  if (p === '/api/habits' && M === 'PUT') {
+    rate('habits:' + me.id, 30, 600000);
+    const input = await json(req, 2048), pref = preferences(input), tz = okTz(input.tz) ? input.tz : me.tz;
+    db.exec('BEGIN');
+    try {
+      if (tz) q('UPDATE users SET tz = ? WHERE id = ?').run(tz, me.id);
+      if (pref.board !== getPrefs(me.id).board) {
+        const row = q('SELECT data FROM user_sync WHERE user_id = ?').get(me.id);
+        updateScores(me.id, row && JSON.parse(row.data), tz, pref);
+      }
+      q('INSERT OR REPLACE INTO habits(user_id, prefs) VALUES (?, ?)').run(me.id, JSON.stringify(pref));
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return send(res, 200, pref);
+  }
+  if (p === '/api/leaderboard' && M === 'GET') {
+    rate('board:' + me.id, 120, 60000);
+    return send(res, 200, leaderboard(me, url));
+  }
+  const tomato = /^\/api\/friends\/(\d+)\/tomato$/.exec(p);
+  if (tomato && M === 'POST') {
+    const other = Number(tomato[1]);
+    if (!areFriends(me.id, other) || !getPrefs(other).tomato) throw fail(403, 'Напоминания недоступны');
+    rate('tomato:' + me.id, 12, 3600000);
+    const tz = q('SELECT tz FROM users WHERE id = ?').get(other).tz;
+    const day = dayKeyTz(now(), tz), kind = 'tomato:' + me.id;
+    if (!q('INSERT OR IGNORE INTO coach_log(user_id, day, kind) VALUES (?, ?, ?)').run(other, day, kind).changes)
+      throw fail(429, 'Вы уже отправили помидор сегодня');
+    const body = '🍅 Лови помидор! Не забудь записать еду и БЖУ.';
+    q("INSERT INTO messages(sender, recipient, kind, body, created) VALUES (?, ?, 'text', ?, ?)").run(me.id, other, body, now());
+    const { hour } = clockTz(tz);
+    if (hour >= 7 && hour < 22) notify(other, { title: me.name, body, url: '/?tab=today', tag: 'tomato' }, me.id);
+    return send(res, 200, { ok: true });
+  }
   if (p === '/api/invite' && M === 'GET') {
     return send(res, 200, { code: inviteCode(me), joined: q('SELECT COUNT(*) n FROM users WHERE ref_by = ?').get(me.id).n, og: me.og ? `/media/${me.og}` : '' });
   }
@@ -939,7 +1033,7 @@ async function api(req, res, url) {
     let data = null; try { data = us ? JSON.parse(us.data) : null; } catch {}
     if (!data?.days) return send(res, 200, { days: {}, weights: [], profile: null, settings: null, health: {}, synced: null, n });
     const from = shiftDay(dayKeyTz(now(), u.tz), -(n - 1)), days = {}, health = {};
-    for (const [k, v] of Object.entries(data.days)) if (k >= from && v && typeof v === 'object') days[k] = { meals: objs(v.meals).map(m => ({ id: m.id, time: m.time, type: m.type, name: m.name, thumb: typeof m.thumb === 'string' ? m.thumb : '', portion: m.portion || 1, items: objs(m.items) })), water: +v.water || 0, acts: objs(v.acts), steps: +v.steps || 0 };
+    for (const [k, v] of Object.entries(data.days)) if (k >= from && v && typeof v === 'object') days[k] = { plan: v.plan, meals: objs(v.meals).map(m => ({ id: m.id, time: m.time, type: m.type, name: m.name, thumb: typeof m.thumb === 'string' ? m.thumb : '', portion: m.portion || 1, items: objs(m.items) })), water: +v.water || 0, acts: objs(v.acts), steps: +v.steps || 0 };
     for (const [k, v] of Object.entries(data.health || {})) if (k >= from) health[k] = v;
     const pr = data.profile || {};
     return send(res, 200, { n, synced: u.sync_at, days, health, weights: (data.weights || []).slice(-120), settings: data.settings || {},
@@ -1022,7 +1116,9 @@ async function api(req, res, url) {
     if (base != null && base !== '' && Number(base) !== cur) return send(res, 409, { error: 'Копию обновило другое устройство', at: cur });
     const at = Math.max(now(), cur + 1);
     db.exec('BEGIN'); try { q('INSERT INTO user_sync (user_id, data, at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, at = excluded.at').run(me.id, raw, at);
-      q('UPDATE users SET sync_at = ?, sync_digest = ? WHERE id = ?').run(at, syncDigest(parsed), me.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+      q('UPDATE users SET sync_at = ?, sync_digest = ? WHERE id = ?').run(at, syncDigest(parsed), me.id);
+      updateScores(me.id, parsed, me.tz);
+      db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
     return send(res, 200, { ok: true, at });
   }
   if (p === '/api/sync' && M === 'GET') {
@@ -1368,7 +1464,7 @@ const nf = v => Math.round(v).toLocaleString('ru-RU');
 const lit = ml => String(Math.round(ml / 100) / 10).replace('.', ',');
 const dayStatsOf = HFCalc.dayStats;
 const shiftDay = (k, n) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-function coachEvening(u, date, weekly) {
+function coachEvening(u, date, weekly, time) {
   let data = null; try { data = u.sync_digest ? JSON.parse(u.sync_digest) : null; } catch {}
   if (!data?.days) return null;
   const d = dayStatsOf(data, date), lines = [];
@@ -1378,13 +1474,13 @@ function coachEvening(u, date, weekly) {
     if (!week.length) return null;   // давно не пользуется — не надоедаем
     lines.push('Сегодня в дневнике пусто 🙂', 'Запишите хотя бы ужин — даже примерно. Без пропусков видно настоящий прогресс, а серия не сгорит в полночь.');
   } else {
-    const diff = d.kcal - d.goal, ok = Math.abs(diff) <= d.goal * 0.1;
-    lines.push('Итоги дня 🌙', `Съедено ${nf(d.kcal)} из ${nf(d.goal)} ккал — ${ok ? 'в норме ✅' : diff > 0 ? `перебор ${nf(diff)} ккал` : `недобор ${nf(-diff)} ккал`}`,
+    const diff = Math.round(d.kcal) - d.goal, ok = Math.abs(diff) <= d.goal * 0.1;
+    lines.push(`По записям на ${time} 🌙`, `Съедено ${nf(d.kcal)} из ${nf(d.goal)} ккал — ${ok ? 'в норме ✅' : diff > 0 ? `перебор ${nf(diff)} ккал` : `недобор ${nf(-diff)} ккал`}`,
       `Белок ${nf(d.p)} из ${nf(d.pGoal)} г · вода ${lit(d.water)} из ${lit(d.waterGoal)} л`);
     if (week.length > 1) lines.push(`Неделя пока: ${inNorm} из ${week.length} дней в норме, в среднем ${nf(week.reduce((a, x) => a + x.kcal, 0) / week.length)} ккал.`);
-    const tip = d.p < d.pGoal * 0.85 ? `Совет на завтра: добавьте ~${nf(d.pGoal - d.p)} г белка — творог, яйца, курица или рыба.`
-      : diff > d.goal * 0.1 ? 'Совет на завтра: чуть меньше гарнира и перекусов — и день попадёт в норму.'
-      : diff < -d.goal * 0.25 ? 'Совет на завтра: не урезайте слишком сильно — большой недобор тормозит прогресс и срывает режим.'
+    const tip = d.meals < 2 || diff < -d.goal * .25 ? 'Проверьте, все ли блюда и напитки отмечены. По неполным записям судить о рационе рано.'
+      : d.p < d.pGoal * .85 ? 'Идея на завтра — добавьте в салат фасоль или яйцо, если они вам подходят.'
+      : diff > d.goal * 0.1 ? 'Проверьте массу порции и долю, которую съели.'
       : d.water < d.waterGoal * 0.7 ? 'Совет на завтра: держите бутылку воды на виду — до нормы не хватило.'
       : 'Отличный день — повторите завтра 💪';
     lines.push(tip);
@@ -1416,19 +1512,28 @@ async function coachTick() {
     for (const { id, tz } of ids) {
       await new Promise(r => setImmediate(r));   // по одному человеку за раз: сервер продолжает отвечать остальным
       try {
-        const { hour, weekday } = clockTz(tz), today = dayKeyTz(now(), tz), weekly = weekday === 'Sun';   // вечер — по часам самого человека
+        const { hour, minute, weekday } = clockTz(tz), today = dayKeyTz(now(), tz), weekly = weekday === 'Sun';   // вечер — по часам самого человека
+        const pref = getPrefs(id);
+        if (hour < 7 || hour >= 22) continue;
+        if ((pref.meals || pref.water) && q('SELECT 1 FROM push_subs WHERE user_id = ?').get(id)) {
+          const diary = syncOf(q('SELECT id, sync_at, sync_digest FROM users WHERE id = ?').get(id));
+          const reminder = dueReminder(pref, hour * 60 + minute, diary?.days?.[today] || {}, +diary?.settings?.waterGoal || 2000, now());
+          if (reminder && q('INSERT OR IGNORE INTO coach_log(user_id, day, kind) VALUES (?, ?, ?)').run(id, today, reminder.kind).changes)
+            notify(id, { title: 'Healthy Fit', body: reminder.body, url: '/?tab=today', tag: reminder.kind });
+        }
+        if (!pref.evening) continue;
         if (!q('SELECT 1 FROM coach_log WHERE user_id = ? AND kind = ?').get(id, 'hello')) {
           q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, 'hello'); coachSay(id, COACH_HELLO);
         }
-        if (hour < 20 || hour >= 23 || q('SELECT 1 FROM coach_log WHERE user_id = ? AND day = ? AND kind = ?').get(id, today, 'day')) continue;
+        if (hour < 20 || q('SELECT 1 FROM coach_log WHERE user_id = ? AND day = ? AND kind = ?').get(id, today, 'day')) continue;
         q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, 'day');
         const u = q('SELECT id, sync_digest, sync_at FROM users WHERE id = ?').get(id);
-        const text = coachEvening(u, today, weekly); if (text) coachSay(id, text);
+        const text = coachEvening(u, today, weekly, `${hour}:${String(minute).padStart(2, '0')}`); if (text) coachSay(id, text);
       } catch (e) { console.error('coach user', id, e.message); }
     }
   } catch (e) { console.error('coach', e.message); } finally { coachBusy = false; }
 }
-setTimeout(coachTick, Number(process.env.COACH_DELAY_MS || 20_000)); setInterval(coachTick, 10 * 60_000);
+setTimeout(coachTick, Number(process.env.COACH_DELAY_MS || 20_000)); setInterval(coachTick, 5 * 60_000);
 
 // страховка: необработанная ошибка в фоне пишется в лог, а не роняет сервер в цикл перезапусков
 process.on('unhandledRejection', e => console.error('unhandledRejection', e?.stack || e));

@@ -166,6 +166,7 @@
     if ((!out.profile.configured && rem.profile.configured) || (+rem.settings.updated || 0) > (+out.settings.updated || 0)) {
       out.profile = rem.profile; Object.assign(out.settings, rem.settings);
     }
+    out.settings.bestStreak = Math.max(+local.settings?.bestStreak || 0, +rem.settings.bestStreak || 0);
     if (out.weights.at(-1)?.at) out.profile.weight = out.weights.at(-1).kg;
     out.tomb = [...tomb].slice(-1000);
     return out;
@@ -797,7 +798,32 @@
     openDialog(settingsSheet, focusSel);
   }
   $('#openSettings').onclick = () => openSettings();
-  $('#editGoal').onclick = () => showTab('profile');
+  const profilePage = name => window.HFPosts ? window.HFPosts.selectProfile(name) : showTab('profile');
+  $('#editGoal').onclick = () => profilePage('params');
+  $('#stepCard').onclick = () => profilePage('progress');
+  $('#savePurpose').onclick = () => {
+    db.profile.purpose = $('#purpose').value.trim().slice(0, 90);
+    db.settings.updated = Date.now();
+    toast(save() ? 'Цель сохранена' : STORAGE_FULL); render();
+  };
+  function smallStep() {
+    const t = today(), now = new Date(), days = [];
+    for (let i = 6; i >= 0; i--) {
+      const k = keyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
+      days.push(!!db.days[k]?.meals?.length);
+    }
+    const count = days.filter(Boolean).length, goal = [1,3,5,7].find(n => n > count);
+    const step = days[6] ? 'Шаг на сегодня сделан' : 'Сегодня запишите один приём пищи';
+    const progress = count === 7 ? 'Все 7 дней с записями' : `За неделю ${count} из 7 · ближайшая отметка — ${goal}`;
+    $('#stepCard').hidden = selected !== t;
+    $('#stepDots').innerHTML = days.map(on => `<i class="${on ? 'done' : ''}"></i>`).join('');
+    $('#whyToday').textContent = db.profile.purpose || (days[6] ? 'Первый шаг сегодня сделан' : 'Запишите один приём пищи');
+    $('#stepToday').textContent = db.profile.purpose ? step : count ? progress : 'Задайте личную цель в профиле';
+    $('#stepProgress').textContent = step + '. ' + progress + '. Пропуск не стирает предыдущие шаги.';
+    if (document.activeElement !== $('#purpose') && !$('#purpose').dataset.dirty) $('#purpose').value = db.profile.purpose || '';
+  }
+  $('#purpose').oninput = () => { $('#purpose').dataset.dirty = '1'; };
+  $('#savePurpose').addEventListener('click', () => { delete $('#purpose').dataset.dirty; });
   $('#setupBanner').onclick = () => window.HFOnboarding ? window.HFOnboarding.open() : showTab('profile');
   for (const [id, k] of Object.entries(numFields)) {
     $('#' + id).addEventListener('change', e => {
@@ -887,7 +913,7 @@
     chip.classList.toggle('on', s.count > 0 && s.todayDone);
     chip.classList.toggle('risk', s.risk);
     chip.setAttribute('aria-label', `Серия: ${s.count} дн.${s.risk ? ' Запишите еду сегодня, чтобы не потерять' : ''}`);
-    paintAvatar($('#avatarTop'));
+    paintAvatar($('#avatarTop')); smallStep();
   }
   function paintAvatar(el) {
     const p = db.profile;
@@ -1118,18 +1144,19 @@
   const lastKg = () => db.weights.length ? db.weights[db.weights.length - 1].kg : +db.profile.weight || 0;
   // поле веса заранее заполнено последним значением: обычно нужно лишь чуть поправить кнопками ±0,1
   const wIn = () => $('#weighInput');
-  const bumpW = d => { const v = (+String(wIn().value).replace(',', '.') || lastKg() || 70) + d; wIn().value = (Math.round(v * 10) / 10).toFixed(1); };
+  wIn().oninput = () => { wIn().dataset.dirty = '1'; };
+  const bumpW = d => { wIn().dataset.dirty = '1'; const v = (+String(wIn().value).replace(',', '.') || lastKg() || 70) + d; wIn().value = (Math.round(v * 10) / 10).toFixed(1); };
   $('#weighMinus').onclick = () => bumpW(-0.1); $('#weighPlus').onclick = () => bumpW(0.1);
   $('#weighBtn').onclick = () => {
     const v = +String(wIn().value).replace(',', '.');
     if (!(v >= 30 && v <= 300)) { toast('Введите вес от 30 до 300 кг'); wIn().focus(); return; }
-    logWeight(Math.round(v * 10) / 10);
+    delete wIn().dataset.dirty; logWeight(Math.round(v * 10) / 10);
   };
 
   /* ---------- прогресс: аналитика за 7 / 30 дней ----------
      Метрики, которые реально показывают движение к цели:
      • дни в норме калорий (±10% от цели с учётом активности) — главный показатель дисциплины;
-     • среднее ккал в день против цели и накопленный баланс → расчётное изменение веса (7700 ккал ≈ 1 кг);
+     • среднее ккал в день против цели и отклонение от цели по записям;
      • белок в % от нормы — сохраняет мышцы при похудении; вода в % от нормы;
      • дни с записями и серия — регулярность; тренировки и активные ккал;
      • вес: тренд, изменение за период и путь до цели. */
@@ -1138,39 +1165,37 @@
     const now = new Date(), s = db.settings, rows = [];
     for (let i = n - 1; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = keyOf(d), dd = db.days[k];
-      const logged = (dd?.meals?.length || 0) > 0, t = dd ? dayTotals(k) : { kcal: 0, p: 0, f: 0, c: 0 }, goal = s.goal + actKcal(k);
-      rows.push({ k, d, logged, kcal: t.kcal, p: t.p, goal, water: dd?.water || 0, acts: dd?.acts?.length || 0, act: actKcal(k), today: i === 0 });
+      const t = statsOf(k);
+      rows.push({ ...t, k, d, logged: t.meals > 0, acts: t.workouts, act: t.bonus, today: i === 0 });
     }
-    // сегодняшний день ещё не закончился — в средние и «в норме» берём только завершённые дни с записями (плюс сегодня, если он уже набран)
-    const done = rows.filter(r => r.logged && (!r.today || r.kcal >= r.goal * 0.7));
+    const done = rows.filter(r => r.logged && !r.today);
     const avg = (arr, f) => arr.length ? arr.reduce((a, r) => a + f(r), 0) / arr.length : 0;
     const inNorm = done.filter(r => Math.abs(r.kcal - r.goal) <= r.goal * 0.1).length;
     const balance = done.reduce((a, r) => a + (r.kcal - r.goal), 0);
-    const pGoal = s.p || 1, wGoal = s.waterGoal || 2000;
+
     const w = HFCalc.weightTrend(db.weights.slice(-120)), from = keyOf(rows[0].d);
     const wIn = w.filter(x => x.date >= from), wFirst = wIn[0] || null, wLast = w[w.length - 1] || null;
     return {
       n, rows, logged: rows.filter(r => r.logged).length, done: done.length, inNorm,
       avgKcal: Math.round(avg(done, r => r.kcal)), avgGoal: Math.round(avg(done.length ? done : rows, r => r.goal)),
-      protein: Math.round(avg(done, r => r.p) / pGoal * 100), water: Math.round(avg(rows.filter(r => !r.today || r.water), r => Math.min(1.5, r.water / wGoal)) * 100),
+      protein: Math.round(avg(done.filter(r => r.pGoal > 0), r => r.p / r.pGoal) * 100), water: Math.round(avg(rows.filter(r => r.water > 0), r => r.water / r.waterGoal) * 100),
       workouts: rows.reduce((a, r) => a + r.acts, 0), actKcal: Math.round(rows.reduce((a, r) => a + r.act, 0)),
-      balance: Math.round(balance), estKg: Math.round(balance / 7700 * 10) / 10,
+      balance: Math.round(balance),
       wNow: wLast?.trend ?? null, wDelta: wFirst && wLast && wIn.length > 1 ? Math.round((wLast.trend - wFirst.trend) * 10) / 10 : null,
       streak: streakInfo().count,
     };
   }
   const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + String(Math.abs(v)).replace('.', ',');
   function statInsight(st) {
-    const goal = db.profile.goal || '', lose = goal.startsWith('lose'), gain = goal.startsWith('gain');
     if (!st.logged) return { tone: 'idle', title: 'Начните с одного приёма пищи', text: 'Сфотографируйте или наговорите, что съели, — и здесь появится ваш прогресс.' };
+    if (!st.done) return { tone: 'good', title: 'Есть первая запись', text: 'Сегодняшний день появится в среднем завтра. Пока можно проверить порции и добавить недостающие записи.' };
     const parts = [], norm = st.done ? st.inNorm / st.done : 0;
     let tone = norm >= 0.7 ? 'good' : norm >= 0.4 ? 'mid' : 'low';
-    const title = norm >= 0.7 ? 'Отличный темп — так держать' : norm >= 0.4 ? 'Хорошо идёте, есть куда расти' : 'Пора вернуться в ритм';
+    const title = norm >= 0.7 ? 'Отличный темп — так держать' : norm >= 0.4 ? 'Хорошо идёте, есть куда расти' : 'Записи помогают увидеть привычки';
     if (st.done) parts.push(`${st.inNorm} из ${st.done} ${plural(st.done, 'дня', 'дней', 'дней')} в норме калорий`);
-    if (st.balance && st.done >= 2) parts.push(`по расчёту ${st.estKg ? `${sgn(st.estKg)} кг` : 'вес на месте'}${lose && st.balance < 0 ? ' — в сторону цели' : gain && st.balance > 0 ? ' — в сторону цели' : ''}`);
     if (st.wDelta !== null) parts.push(`по весам ${sgn(st.wDelta)} кг`);
-    if (st.protein && st.protein < 80) parts.push(`белка не хватает — в среднем ${st.protein}% нормы`);
-    if (st.logged < st.n * 0.6) parts.push(`записаны ${st.logged} из ${st.n} дней — пропуски сбивают картину`);
+    if (st.protein && st.protein < 80) parts.push(`в записях в среднем ${st.protein}% цели по белку`);
+    if (st.logged < st.n * 0.6) parts.push(`записаны ${st.logged} из ${st.n} дней`);
     return { tone, title, text: parts.join(' · ') + '.' };
   }
   function renderStats() {
@@ -1180,7 +1205,7 @@
     $('#stInsight').className = `st-insight tone-${ins.tone}`;
     $('#stInsight').innerHTML = `<b></b><p></p>`; $('#stInsight b').textContent = ins.title; $('#stInsight p').textContent = ins.text;
     // вес
-    const kg = lastKg(); if (document.activeElement !== wIn() && !wIn().value && kg) wIn().value = (+kg).toFixed(1);
+    const kg = lastKg(); if (document.activeElement !== wIn() && !wIn().dataset.dirty && kg) wIn().value = (+kg).toFixed(1);
     const todayW = db.weights.find(w => w.date === today());
     $('#wNow').textContent = st.wNow ? `Тренд ${String(st.wNow).replace('.', ',')} кг${st.wDelta !== null ? ` · ${sgn(st.wDelta)} кг за ${statDays} дн.` : ''}` : 'Записывайте утром натощак, 2–3 раза в неделю';
     $('#weighBtn').textContent = todayW ? `Обновить вес за сегодня · ${String(todayW.kg).replace('.', ',')} кг` : 'Записать вес за сегодня';
@@ -1196,18 +1221,18 @@
     $('#stGrid').innerHTML = [
       tile('t-norm', 'В норме калорий', `${st.inNorm}<small>/${st.done || 0}</small>`, 'дней ±10% от цели', st.done ? st.inNorm / st.done * 100 : 0),
       tile('t-kcal', 'Среднее в день', `${st.avgKcal || '—'}<small> ккал</small>`, st.done ? `${dl > 0 ? '+' : dl < 0 ? '−' : ''}${Math.abs(dl)} к цели ${st.avgGoal}` : 'нет полных дней', null),
-      tile('t-bal', 'Баланс', `${st.balance > 0 ? '+' : st.balance < 0 ? '−' : ''}${Math.abs(st.balance).toLocaleString('ru-RU')}<small> ккал</small>`, st.done >= 2 ? `≈ ${sgn(st.estKg)} кг по расчёту` : 'нужно 2+ дня', null),
+      tile('t-bal', 'Отклонение от цели', `${st.balance > 0 ? '+' : st.balance < 0 ? '−' : ''}${Math.abs(st.balance).toLocaleString('ru-RU')}<small> ккал</small>`, 'по записям прошлых дней', null),
       tile('t-prot', 'Белок', `${st.protein || 0}<small>%</small>`, `от нормы ${db.settings.p} г`, st.protein),
       tile('t-days', 'Регулярность', `${st.logged}<small>/${st.n}</small>`, `дней с записями · серия ${st.streak}`, st.logged / st.n * 100),
-      tile('t-water', 'Вода', `${st.water || 0}<small>%</small>`, 'в среднем от нормы', st.water),
+      tile('t-water', 'Вода', `${st.water || 0}<small>%</small>`, 'по дням с записями воды', st.water),
       tile('t-act', 'Активность', `${st.workouts}<small> ${plural(st.workouts, 'трен.', 'трен.', 'трен.')}</small>`, `${st.actKcal} активных ккал`, null),
     ].join('');
-    renderWeight(); renderWeekBars();
+    renderWeight(st.rows[0].k); renderWeekBars(st.rows); renderAdvice();
   }
   document.querySelectorAll('#stPeriod [data-days]').forEach(b => b.onclick = () => { statDays = +b.dataset.days; renderStats(); });
-  function renderWeight() {
-    const box = $('#wChart'), pts = HFCalc.weightTrend(db.weights.slice(-60));
-    if (pts.length < 2) { box.innerHTML = `<p class="wchart-empty">Записывайте вес утром натощак 2–3 раза в неделю — покажем тренд без скачков воды.</p>`; return; }
+  function renderWeight(from) {
+    const box = $('#wChart'), pts = HFCalc.weightTrend(db.weights.slice(-120)).filter(x => x.date >= from && x.date <= today());
+    if (pts.length < 2) { box.innerHTML = `<p class="wchart-empty">Для графика нужны два измерения за выбранный период.</p>`; return; }
     const W = 320, H = 150, pl = 30, pr = 8, pt = 10, pb = 20;
     const vals = pts.flatMap(p => [p.kg, p.trend]).concat(db.profile.target ? [db.profile.target] : []);
     let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5); if (hi - lo < 2) { hi += 1; lo -= 1; }
@@ -1227,20 +1252,63 @@
       <text class="w-lbl" x="${pl}" y="${H - 4}">${f(first.date)}</text><text class="w-lbl" x="${W - pr}" y="${H - 4}" text-anchor="end">${f(last.date)}</text>
       </svg>`;
   }
-  function renderWeekBars() {
-    const now = new Date(), box = $('#weekBars'), wd = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'], n = statDays;
-    const rows = [];
-    for (let i = n - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = keyOf(d);
-      const goal = db.settings.goal + actKcal(k);
-      rows.push({ k, i, lbl: n <= 7 ? wd[d.getDay()] : (i % 5 === 0 ? String(d.getDate()) : ''), eaten: db.days[k] ? dayTotals(k).kcal : 0, goal });
-    }
+  function renderWeekBars(days) {
+    const box = $('#weekBars'), n = days.length;
+    const rows = days.map((r, i) => ({ ...r, eaten: r.kcal, lbl: n <= 7 ? WD[r.d.getDay()] : (i % 5 === 4 ? String(r.d.getDate()) : '') }));
+    const range = $('#barPick');
+    range.max = n - 1; range.value = n - 1;
+    const select = i => {
+      const r = rows[i]; range.value = i;
+      $('#barReadout').textContent = r.k.slice(5).split('-').reverse().join('.') + (r.logged ? ` · ${r0(r.kcal)} из ${r.goal} ккал · Б ${r0(r.p)} · Ж ${r0(r.f)} · У ${r0(r.c)}` : ' · нет записей еды');
+      [...box.children].forEach((el, idx) => el.classList.toggle('picked', idx === i));
+    };
+    range.oninput = () => select(+range.value);
     const max = Math.max(...rows.map(r => Math.max(r.eaten, r.goal))) * 1.1 || 1;
     $('#barsTitle').textContent = n <= 7 ? 'Калории за неделю' : 'Калории за 30 дней';
     box.classList.toggle('dense', n > 7);
     box.innerHTML = rows.map(r => `<div class="bar" title="${Math.round(r.eaten)} из ${r.goal} ккал"><div class="bar-col"><i class="${r.eaten > r.goal * 1.1 ? 'over' : r.eaten && Math.abs(r.eaten - r.goal) <= r.goal * 0.1 ? 'ok' : ''}" style="height:${r.eaten / max * 100}%"></i><b style="bottom:${r.goal / max * 100}%"></b></div><span>${r.lbl}</span></div>`).join('');
+    [...box.children].forEach((el, i) => el.onclick = () => select(i)); select(n - 1);
     box.setAttribute('aria-label', `Калории за ${n} дней: ` + rows.filter(r => r.eaten).map(r => `${r.k.slice(5)} ${Math.round(r.eaten)}`).join(', '));
   }
+
+  let adviceDays = 1, adviceSeq = 0, adviceKey;
+  function renderAdvice() {
+    const rows = periodStats(adviceDays).rows.filter(r => r.logged);
+    const avg = key => Math.round(rows.reduce((a, r) => a + r[key], 0) / (rows.length || 1));
+    const facts = { days: adviceDays, logged: rows.length, kcal: avg('kcal'), p: avg('p'), f: avg('f'), c: avg('c'), goal: avg('goal'), pGoal: avg('pGoal'),
+      lightDays: rows.filter(r => r.meals === 1).length, waterDays: rows.filter(r => r.water > 0).length };
+    const key = JSON.stringify([db.owner, facts]);
+    if (key === adviceKey) return;
+    adviceKey = key; const seq = ++adviceSeq;
+    const button = $('#aiAdvice'), note = $('#adviceNote'), advice = $('#adviceText');
+    const daily = adviceDays === 1;
+    $('#adviceFacts').textContent = rows.length ? (daily ? 'Сегодня' : `Среднее за дни с едой (${rows.length}/30)`) +
+      ` · ${facts.kcal} из ${facts.goal} ккал · Б ${facts.p} · Ж ${facts.f} · У ${facts.c} г` : 'За период нет записей еды';
+    advice.textContent = !rows.length ? 'Запишите первое блюдо. Для упаковки можно ввести данные с этикетки.' :
+      facts.lightDays > rows.length / 2 ? 'В большинстве записанных дней есть только один приём пищи. Проверьте, все ли блюда отмечены, прежде чем сравнивать с целью.' :
+      facts.p < facts.pGoal * .8 ? 'В записях мало белка относительно цели. Проверьте состав блюд. Вариант для следующего приёма пищи — йогурт без добавок или фасоль в салате.' :
+      facts.waterDays < rows.length / 2 ? 'Вода редко отмечена. Попробуйте записывать её одновременно с едой.' :
+      'Сохраните вес привычной порции по кухонным весам и сравните с оценкой по фото.';
+    if (daily && facts.lightDays) advice.textContent = 'Пока записан один приём пищи. Уточните вес порции и проверьте, учтены ли соусы и напитки.';
+    button.disabled = false; button.hidden = !rows.length;
+    note.textContent = rows.length ? 'По кнопке ИИ получит только сводные цифры за период.' : '';
+    button.onclick = async () => {
+      if (!window.HFSocial?.me) { note.textContent = 'Для совета ИИ войдите в аккаунт.'; return; }
+      button.disabled = true; note.textContent = 'Подбираю совет…';
+      try {
+        const r = await window.HFSocial.api('/api/advice', { method: 'POST', body: facts });
+        if (seq !== adviceSeq) return;
+        if (!r.tip) throw Error();
+        advice.textContent = r.tip; note.textContent = 'Совет ИИ по вашим записям. Дневник может быть неполным.';
+      } catch { if (seq === adviceSeq) note.textContent = 'ИИ сейчас недоступен. Выше — подсказка по дневнику.'; }
+      finally { if (seq === adviceSeq) button.disabled = false; }
+    };
+  }
+  document.querySelectorAll('#advicePeriod button').forEach(b => b.onclick = () => {
+    adviceDays = +b.dataset.span;
+    document.querySelectorAll('#advicePeriod button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+    renderAdvice();
+  });
 
   $('#shareMeal').onclick = async () => {
     const d = draft;

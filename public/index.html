@@ -125,6 +125,9 @@
         <div class="card macro" data-m="c"><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-carb)"/></svg><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Углеводы</p></div>
       </section>
 
+      <button class="card step-card" id="stepCard" hidden>
+        <span><b id="whyToday"></b><small id="stepToday"></small></span><span class="step-dots" id="stepDots"></span>
+      </button>
       <section class="card water" aria-labelledby="waterTitle">
         <div class="water-head">
           <div>
@@ -182,6 +185,17 @@
       <div class="feed-seg" id="feedSeg" role="radiogroup" aria-label="Лента">
         <button role="radio" data-scope="all" aria-checked="true">Для вас</button><button role="radio" data-scope="friends" aria-checked="false">Друзья</button>
       </div>
+      <section id="board" class="card prof-card" hidden>
+        <div class="row-between"><h2 class="h2">Доска почёта</h2><span class="sub" id="boardScope"></span></div>
+        <div class="row-between">
+          <button class="icon-btn" id="prevMonth" aria-label="Прошлый месяц"><svg style="transform:scaleX(-1)"><use href="#i-chev"/></svg></button>
+          <b id="boardMonth"></b>
+          <button class="icon-btn" id="nextMonth" aria-label="Следующий месяц"><svg><use href="#i-chev"/></svg></button>
+        </div>
+        <div class="seg" id="boardSort" role="radiogroup" aria-label="Рейтинг"><button role="radio" data-sort="hits" aria-checked="true">В цели ±10%</button><button role="radio" data-sort="logged" aria-checked="false">Дни с записями</button></div>
+        <div id="boardList" aria-live="polite"></div>
+        <button id="joinBoard" class="link-btn">Настроить участие</button>
+      </section>
       <div id="feedAuth" hidden></div>
       <div id="feedView" class="feed"></div>
     </section>
@@ -220,6 +234,12 @@
       <div id="profPosts" class="prof-posts" hidden></div>
       <div id="profProgress" class="prof-progress" hidden>
         <div class="seg st-period" id="stPeriod" role="radiogroup" aria-label="Период"><button role="radio" data-days="7" aria-checked="true">7 дней</button><button role="radio" data-days="30" aria-checked="false">30 дней</button></div>
+        <div class="card prof-card purpose">
+          <label for="purpose" class="h2">Ради чего я стараюсь</label>
+          <input class="input" id="purpose" maxlength="90" placeholder="Например, к поездке в Таиланд">
+          <p class="sub" id="stepProgress"></p>
+          <button class="btn btn-ghost btn-sm" id="savePurpose">Сохранить цель</button>
+        </div>
         <div class="st-insight" id="stInsight"></div>
         <div class="card prof-card st-weight">
           <div class="row-between"><div><h2 class="h2">Вес</h2><p class="sub" id="wNow"></p></div>
@@ -228,10 +248,19 @@
           <button class="btn btn-primary st-weigh-btn" id="weighBtn">Записать вес за сегодня</button>
           <div class="wchart" id="wChart"></div>
         </div>
+        <div class="card prof-card advice">
+          <h2 class="h2">Помощник по питанию</h2>
+          <div class="seg" id="advicePeriod"><button data-span="1" aria-checked="true" role="radio">Сегодня</button><button data-span="30" aria-checked="false" role="radio">30 дней</button></div>
+          <p id="adviceFacts" class="sub"></p><p id="adviceText" aria-live="polite"></p>
+          <button class="btn btn-primary btn-sm" id="aiAdvice">Подобрать совет с ИИ</button>
+          <small class="sub" id="adviceNote">По кнопке ИИ получит только сводные цифры за период.</small>
+        </div>
         <div class="st-grid" id="stGrid"></div>
         <div class="card prof-card">
           <div class="row-between"><h2 class="h2" id="barsTitle">Калории по дням</h2><span class="sub st-legend"><i></i>норма</span></div>
           <div class="bars" id="weekBars"></div>
+          <p class="sub" id="barReadout" aria-live="polite"></p>
+          <input type="range" min="0" max="6" step="1" id="barPick" aria-label="Выберите день на графике">
         </div>
       </div>
 
@@ -266,6 +295,30 @@
         <div class="row-between"><div><h2 class="h2">Уведомления</h2><p class="sub" id="pushCardSub">Сообщения, заявки в друзья и комментарии</p></div></div>
         <div class="push-row" id="pushRow"></div>
       </div>
+      <form class="card prof-card" id="habits" hidden>
+        <h2 class="h2">Напоминания и друзья</h2>
+        <p class="sub">Местное время телефона. Если вы недавно сделали запись, пропустим напоминание. С 22:00 до 07:00 — тишина.</p>
+        <fieldset disabled>
+          <label class="push-row"><b>Записать еду</b><input type="checkbox" class="switch" name="meals"></label>
+          <div class="time-grid">
+            <label>Утром<input type="time" required min="07:00" max="21:59" class="input"></label>
+            <label>Днём<input type="time" required min="07:00" max="21:59" class="input"></label>
+            <label>Вечером<input type="time" required min="07:00" max="21:59" class="input"></label>
+          </div>
+          <label class="push-row"><b>Вода</b><input type="checkbox" class="switch" name="water"></label>
+          <div class="time-grid">
+            <label>Утром<input type="time" required min="07:00" max="21:59" class="input"></label>
+            <label>Днём<input type="time" required min="07:00" max="21:59" class="input"></label>
+          </div>
+          <label class="push-row"><b>Вечерняя сводка</b><input type="checkbox" class="switch" name="evening"></label>
+          <label class="push-row"><b>🍅 Помидоры от друзей</b><input type="checkbox" class="switch" name="tomato"></label>
+          <label class="field"><b>Доска почёта</b>
+            <select name="board" class="input"><option value="off">Не участвую</option><option value="friends">Только среди друзей</option><option value="public">В общей ленте и у друзей</option></select>
+          </label>
+          <p class="sub">Участники видят имя, число дней с записями и дней в пределах 10% от цели по калориям за каждый месяц. Вес и личная цель скрыты.</p>
+          <button class="btn btn-primary" type="submit">Сохранить настройки</button>
+        </fieldset>
+      </form>
 
       <button class="btn btn-ghost settings-btn" id="openSettings"><svg><use href="#i-sliders"/></svg>Настройки и данные</button>
       </div>

@@ -47,7 +47,7 @@
   }
 
   /* ---------- свой профиль ---------- */
-  let ptab = 'posts';
+  let ptab = 'progress';
   async function renderOwn() {
     const me = S().me, tabs = $('#profTabs');
     tabs.hidden = !me; $('#profHandle').hidden = !me; $('#profStats').hidden = !me;
@@ -117,14 +117,14 @@
     box.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => { cdDays = +b.dataset.cd; renderDiary(u, cdDays); });
     let d; try { d = await api(`/api/users/${u.id}/diary?days=${n}`); } catch (e) { box.querySelector('.cd-load').outerHTML = `<p class="sub">${esc(e.message)}</p>`; return; }
     if (!$('#coachDiary')) return;
-    const st = d.settings || {}, prof = d.profile || {}, rows = [];
+    const st = d.settings || {}, rows = [];
     const now = new Date();
     for (let i = 0; i < n; i++) {
-      const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = HF.keyOf(dt), v = d.days[k] || { meals: [], water: 0, acts: [] }, h = d.health?.[k] || {};
-      let bonus = 0; try { bonus = HFCalc.dayBonus({ ...prof, weight: +prof.weight || 75 }, v.acts || [], v.steps || h.steps || 0, h.active_kcal || 0).kcal; } catch {}
+      const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = HF.keyOf(dt), v = d.days[k] || {};
+      const { goal } = HFCalc.dayStats(d, k);
       const meals = (v.meals || []).slice().sort((a, b) => a.time - b.time).map(m => ({ ...m, t: HF.mealTotals(m.items || []) }));
       const tot = meals.reduce((a, m) => ({ kcal: a.kcal + m.t.kcal, p: a.p + m.t.p, f: a.f + m.t.f, c: a.c + m.t.c }), { kcal: 0, p: 0, f: 0, c: 0 });
-      rows.push({ k, meals, tot, goal: (+st.goal || 2000) + bonus, water: v.water || 0, acts: (v.acts || []).length, today: i === 0 });
+      rows.push({ k, meals, tot, goal, water: v.water || 0, acts: (v.acts || []).length, today: i === 0 });
     }
     // незаконченный сегодняшний день в среднее не берём — но если других дней нет, считаем по нему, а не показываем «0/0»
     let done = rows.filter(r => r.meals.length && (!r.today || r.tot.kcal >= r.goal * 0.7)); if (!done.length) done = rows.filter(r => r.meals.length);
@@ -178,15 +178,47 @@
       <button class="btn btn-primary" id="feedLogin">Войти или создать аккаунт</button></div>`, $('#feedLogin').onclick = () => HF.showTab('chats');
     return !!me;
   }
+  let boardMonth = 0, boardSort = 'hits', boardSeq = 0;
+  async function renderBoard() {
+    const wrap = $('#board'), list = $('#boardList'), seq = ++boardSeq;
+    wrap.hidden = !S().me;
+    if (wrap.hidden) return;
+    const now = new Date(), month = new Date(now.getFullYear(), now.getMonth() - boardMonth, 1);
+    $('#boardMonth').textContent = month.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+    $('#nextMonth').disabled = !boardMonth; $('#prevMonth').disabled = boardMonth >= 11;
+    $('#boardScope').textContent = scope === 'friends' ? 'Среди друзей' : 'Общая лента';
+    list.textContent = 'Загрузка…';
+    try {
+      const r = await api(`/api/leaderboard?scope=${scope}&month=${HF.keyOf(month).slice(0,7)}&sort=${boardSort}`);
+      if (seq !== boardSeq) return;
+      list.textContent = r.rows.length ? '' : 'За этот месяц пока нет участников с результатом.';
+      r.rows.forEach((u, i) => {
+        const b = document.createElement('button');
+        const n = boardSort === 'hits' ? u.hits : u.logged;
+        b.innerHTML = `<span>${i+1}</span><b>${esc(u.name)}</b><strong>${n} ${plural(n, 'день', 'дня', 'дней')}</strong>`;
+        b.onclick = () => openUser(u.id); list.appendChild(b);
+      });
+    } catch { if (seq === boardSeq) list.textContent = 'Рейтинг временно недоступен'; }
+  }
+  $('#prevMonth').onclick = () => { boardMonth++; renderBoard(); };
+  $('#nextMonth').onclick = () => { boardMonth--; renderBoard(); };
+  $('#joinBoard').onclick = () => { ptab = 'params'; HF.showTab('profile'); $('#habits').scrollIntoView(); };
+  $('#boardSort').querySelectorAll('button').forEach(b => b.onclick = () => {
+    boardSort = b.dataset.sort;
+    $('#boardSort').querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+    renderBoard();
+  });
   async function loadFeed(reset, soft) {
+    if (reset) renderBoard();
     if (!feedGate() || feedLoading || (!reset && feedEnd)) return;
     if (soft && feedScope === scope && Date.now() - feedAt < 30000) return;   // только что грузили — не дёргаем сеть и не перерисовываем
-    feedAt = Date.now(); feedScope = scope;
+    feedAt = Date.now(); feedScope = scope; const requested = scope;
     feedLoading = true;
     if (reset && !feedPosts.length) $('#feedView').innerHTML = '<div class="uv-loading"><div class="scan"></div></div>';
     try {
       const before = reset || !feedPosts.length ? '' : `&before=${feedPosts[feedPosts.length - 1].id}`;
       const r = await api(`/api/feed?scope=${scope}${before}`);
+      if (requested !== scope) { feedLoading = false; return loadFeed(true); }
       feedPosts = reset ? r.posts : feedPosts.concat(r.posts); feedEnd = r.posts.length < 20;
       renderFeed();
     } catch (e) { $('#feedView').innerHTML = `<p class="sub">${esc(e.message)}</p>`; }
@@ -519,5 +551,5 @@
   /* ---------- хуки ---------- */
   const prevOnTab = S().onTab;
   S().onTab = name => { prevOnTab(name); if (name === 'profile') renderOwn(); if (name === 'feed') loadFeed(true, true); };
-  window.HFPosts = { openUser, openPost, refresh() { renderOwn(); if (!$('#tab-feed').hidden) loadFeed(true); } };
+  window.HFPosts = { selectProfile(name) { ptab = name; HF.showTab('profile'); }, openUser, openPost, refresh() { renderOwn(); if (!$('#tab-feed').hidden) loadFeed(true); } };
 })();

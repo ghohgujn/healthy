@@ -60,3 +60,38 @@ test('пустой ответ и зависшая основная модель 
 test('если обе модели молчат, сервер прекращает ожидание', async () => {
   assert.equal((await api('analyze',{ caption:'timeout' })).status,504);
 });
+
+test('сводка, видимость доски и помидоры для друзей', async () => {
+  const register = username => api('auth/register', {username,name:username,password:'sandbox'});
+  const a = await register('user_a'), b = await register('user_b');
+  const aid = a.data.me.id, bid = b.data.me.id;
+  const date = new Date(Date.now() - 2*86400000).toISOString().slice(0,10);
+  const month = date.slice(0,7);
+  const board = async scope => (await api('leaderboard?month='+month+'&scope='+scope,undefined,b.cookie)).data.rows;
+  const prefs = (user, board, tomato = true) => api('habits',{ board, tomato },user.cookie,'PUT');
+  const tomato = () => api('friends/'+aid+'/tomato',{},b.cookie);
+  const day = { meals:[{items:[{grams:500,kcal_100:400}]}] };
+  const sync = days => api('sync',{ days, profile:{purpose:'личная цель'} },a.cookie,'PUT');
+  assert.equal((await sync({ [date]:day })).status,200);
+  assert.deepEqual(await board('all'),[]);
+  assert.equal((await prefs(a,'friends')).status,200);
+  assert.deepEqual(await board('friends'),[]);
+  assert.equal((await tomato()).status,403);
+  await api('friends/'+aid,{},b.cookie);await api('friends/'+bid,{},a.cookie);
+  assert.deepEqual(await board('friends'), [{id:aid,name:'user_a',hits:1,logged:1}]);
+  assert.deepEqual(await board('all'),[]);
+  await prefs(a,'public',false);
+  assert.equal((await tomato()).status,403);
+  assert.equal((await board('all')).length,1);
+  await prefs(a,'public');
+  assert.equal((await tomato()).status,200);
+  assert.equal((await tomato()).status,429);
+  await sync({});
+  assert.deepEqual(await board('all'),[]);
+  const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow'}).format(new Date());
+  await sync({[today]:{plan:{goal:1850,p:0},meals:[{items:[{grams:250,g0:500,fat:'heavy',kcal_100:100}]}]}});
+  const summary = (await api('users/'+aid,undefined,b.cookie)).data.user.summary;
+  assert.equal(summary.kcal,340);
+  assert.equal(summary.goal,1850);
+  assert.equal(summary.pGoal,0);
+});

@@ -63,12 +63,52 @@
     : m.kind === 'voice' ? 'Голосовое сообщение' : m.kind === 'video' ? 'Видеосообщение' : 'Фото';
 
   /* ================= account ================= */
+  const habits = $('#habits'), choices = ['meals', 'water', 'evening', 'tomato'];
+  let prefsOwner;
+  function paintHabits(pref) {
+    for (const k of choices) habits.elements[k].checked = pref[k];
+    habits.elements.board.value = pref.board;
+    habits.querySelectorAll('input[type=time]').forEach((el, i) => el.value = pref.times[i]);
+    habits.querySelector('fieldset').disabled = false;
+  }
+  async function loadHabits() {
+    habits.hidden = !me || !!mock;
+    if (habits.hidden) { prefsOwner = null; return; }
+    if (prefsOwner === me.id) return;
+    const uid = me.id; prefsOwner = uid;
+    habits.querySelector('fieldset').disabled = true;
+    try {
+      const pref = await api('/api/habits');
+      if (me?.id === uid) paintHabits(pref);
+    } catch { prefsOwner = null; HF.toast('Не удалось загрузить настройки напоминаний'); }
+  }
+  habits.onsubmit = async e => {
+    e.preventDefault();
+    const times = [...habits.querySelectorAll('input[type=time]')].map(el => el.value);
+    const prefs = Object.fromEntries(choices.map(k => [k, habits.elements[k].checked]));
+    const active = times.filter((t, i) => i < 3 ? prefs.meals : prefs.water).sort();
+    const minutes = t => +t.slice(0,2) * 60 + +t.slice(3);
+    if (active.some((t,i) => i && minutes(t) - minutes(active[i-1]) < 30)) return HF.toast('Разнесите напоминания хотя бы на 30 минут');
+    const body = { ...prefs, times, board: habits.elements.board.value, tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
+    const fieldset = habits.querySelector('fieldset'), uid = me?.id; fieldset.disabled = true;
+    try {
+      const r = await api('/api/habits', { method: 'PUT', body });
+      if (uid !== me?.id) return;
+      paintHabits(r);
+      if ((r.meals || r.water) && await pushStatus() !== 'on') HF.toast('Часы сохранены. Подключите уведомления выше.', 'Настроить', () => $('#pushCard').scrollIntoView());
+      else HF.toast('Настройки сохранены');
+    } catch (e) { HF.toast(e.message); }
+    finally { if (uid === me?.id) fieldset.disabled = false; }
+  };
+
   async function boot() {
     if (DEMO) { try { me = (await api('/api/me')).me; } catch { me = null; } if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(false); HF.render(); } renderAuth(); renderAccountCard(); renderHealthCard(); if (me) refreshSocial(); return; }
     try { me = (await api('/api/me')).me; } catch { me = null; }
     // имя из аккаунта, если в профиле на телефоне его ещё нет
     if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(false); HF.render(); }
     renderAuth(); renderAccountCard(); renderHealthCard();
+    if (tab === 'profile') { loadHabits(); window.HFPosts?.refresh(); }
+    else if (tab === 'feed') window.HFPosts?.refresh();
     if (me) { refreshSocial(); restoreIfEmpty().then(pullHealth); syncPush(true); route(); window.HFShare?.afterAuth();
       // первый запуск с экрана «Домой» на iPhone — тот самый момент, когда уведомления наконец можно включить
       if (standalone) maybeAskPush('standalone', 2500); else if (friends.length) maybeAskPush('start', 6000); }
@@ -864,12 +904,23 @@
     const item = (id, ico, title, sub, danger) => `<button class="am-item${danger ? ' danger' : ''}" data-act="${id}"><span class="am-ico"><svg><use href="#${ico}"/></svg></span><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
     $('#cmList').innerHTML = [
       item('profile', 'i-user', 'Открыть профиль', ''),
+      info.state === 'friends' ? item('tomato', 'i-bell', '🍅 Кинуть помидор', 'Напомнить записать БЖУ · раз в день') : '',
       info.iCoach ? item('diary', 'i-cal', 'Дневник подопечного', 'Еда с фото, вода, активность, вес') : '',
       info.myCoach ? item('uncoach', 'i-x', 'Убрать из тренеров', 'Дневник снова станет закрытым', true)
         : info.state === 'friends' ? item('coach', 'i-spark', 'Назначить тренером', COACH_WHAT) : '',
     ].join('');
     $('#cmList').querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
       const a = b.dataset.act;
+      if (a === 'tomato') {
+        b.disabled = true;
+        try {
+          await api('/api/friends/' + u0.id + '/tomato', { method: 'POST' });
+          HF.closeDialog($('#chatMenu')); HF.toast('🍅 Напоминание отправлено');
+          if (peer === u0) loadMsgs();
+        } catch (e) { HF.toast(e.message); }
+        finally { b.disabled = false; }
+        return;
+      }
       if (a === 'profile' || a === 'diary') { HF.closeDialog($('#chatMenu')); window.HFPosts?.openUser(u0.id, a === 'diary'); return; }
       try {
         await api(`/api/coach/${u0.id}`, { method: a === 'coach' ? 'POST' : 'DELETE' });
@@ -986,7 +1037,11 @@
   if ('serviceWorker' in navigator && !mock) {
     navigator.serviceWorker.register('/sw.js').then(r => { swReg = r; }).catch(e => logError('sw', e));
     navigator.serviceWorker.addEventListener('message', e => {
-      if (e.data?.type === 'push') refreshSocial();
+      if (e.data?.type === 'push') {
+        const d = e.data.data;
+        if (/^(meal|water)\d$/.test(d?.tag) && !document.hidden) HF.toast(d.body, 'Открыть', () => HF.showTab('today'), 6500);
+        else refreshSocial();
+      }
       if (e.data?.type === 'open') route(e.data.url);
     });
   }
@@ -1188,7 +1243,7 @@
   /* ================= hooks ================= */
   $('#chatAva').onclick = $('#chatName').onclick = () => { if (peer && !peer.bot) window.HFPosts?.openUser(peer.id); };
   window.HFSocial = {
-    onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { renderAccountCard(); renderHealthCard(); renderPushUI(); } if (name === 'activity') renderHealthCard(); },
+    onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { loadHabits(); renderAccountCard(); renderHealthCard(); renderPushUI(); } if (name === 'activity') renderHealthCard(); },
     onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial,
     get friends() { return friends; },
     get me() { return me; },

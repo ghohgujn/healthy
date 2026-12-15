@@ -199,7 +199,7 @@
     }
     if (name === 'activity') {
       const t = HFCalc.targets(P());
-      Object.assign(HF.db.settings, { goal: t.kcal, p: t.p, f: t.f, c: t.c, waterGoal: t.water });
+      Object.assign(HF.db.settings, { updated: Date.now(), manualGoal: false, goal: t.kcal, p: t.p, f: t.f, c: t.c, waterGoal: t.water });
       P().goal = t.goal; P().configured = true;
       const today = HF.today();
       if (!HF.db.weights.some(w => w.date === today)) HF.db.weights.push({ date: today, kg: P().weight });

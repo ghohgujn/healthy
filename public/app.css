@@ -1921,3 +1921,29 @@ html.no-select { overscroll-behavior: none; }
 #tab-today { padding-bottom: 88px; }
 .toast.show { pointer-events: none; }
 .toast.show button { pointer-events: auto; }
+.step-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 14px 16px; }
+.step-card b, .step-card small { display: block; overflow-wrap: anywhere; }
+.step-card b { font-size: 15px; }
+.step-card small { font-size: 12px; color: var(--color-muted); }
+.step-dots { display: flex; gap: 4px; }
+.step-dots i { background: var(--color-rule); width: 9px; height: 18px; border-radius: 6px; }
+.step-dots i.done { background: var(--color-ok); }
+.purpose, .advice { display: grid; gap: 10px; min-width: 0; }
+#purpose { width: 100%; min-width: 0; }
+#advicePeriod { grid-template-columns: repeat(2, 1fr); }
+#barPick { width: 100%; accent-color: var(--color-ink); height: 30px; }
+#barReadout { margin-top: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bar.picked .bar-col { outline: 1px solid var(--color-ink); }
+#habits fieldset { display: grid; min-width: 0; gap: 12px; padding: 0; border: 0; margin: 0; }
+.time-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.time-grid label { flex: 1 1 80px; min-width: 0; font-size: 13px; color: var(--color-muted); }
+.time-grid .input { padding: 6px 2px; min-width: 0; width: 100%; color: var(--color-ink); text-align: center; }
+#habits select { font: inherit; max-width: 100%; }
+#board { padding: 14px; gap: 4px; }
+#boardSort { grid-template-columns: repeat(2, 1fr); }
+#boardList { font-size: 14px; padding-top: 6px; color: var(--color-muted); }
+#boardList button { width: 100%; display: grid; grid-template-columns: 24px minmax(0,1fr) auto; align-items: center; text-align: left; min-height: 44px; border: 0; border-bottom: 1px solid var(--color-rule); background: transparent; gap: 6px; }
+#boardList b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-ink); }
+#boardList strong { color: var(--color-ok); }
+#boardMonth { text-transform: capitalize; }
+#joinBoard { min-height: 40px; }
