@@ -291,7 +291,74 @@
   }
 
   // рисуем только то, что сейчас на экране; остальное — при переходе на вкладку (showTab вызывает render)
-  function render() { renderTop(); if (tab === 'today') { renderWeek(); renderSummary(); renderWater(); renderMeals(); } if (tab === 'activity') renderActivity(); if (tab === 'profile') renderProfile(); }
+  function render() { renderTop(); if (tab === 'today') { renderWeek(); renderGoal(); renderSummary(); renderWater(); renderMeals(); } if (tab === 'activity') renderActivity(); if (tab === 'profile') renderProfile(); }
+
+  /* ---------- цель «ради чего» + кайдзен ----------
+     Человек бросает, когда не видит прогресса и забывает, ради чего старается. Поэтому на главном экране:
+     1) его настоящая цель («Таиланд в июне») и сколько осталось — дней и % пути по весу;
+     2) один маленький шаг (кайдзен): одна привычка за раз. Сделал её 5 дней из 7 — открывается следующая.
+     Ступени лёгкие в начале — первые «победы» видны уже в первую неделю. */
+  const KAIZEN = [
+    { title: 'Записать хотя бы один приём пищи', done: k => statsOf(k).meals >= 1 },
+    { title: 'Записать завтрак, обед и ужин', done: k => statsOf(k).meals >= 3 },
+    { title: 'Выпить 6 стаканов воды', done: k => (db.days[k]?.water || 0) >= 1500 },
+    { title: 'Белок — хотя бы 80% нормы', done: k => { const s = statsOf(k); return s.meals > 0 && s.p >= db.settings.p * 0.8; } },
+    { title: 'День в норме калорий (±10%)', done: k => { const s = statsOf(k); return s.meals >= 2 && Math.abs(s.kcal - s.goal) <= s.goal * 0.1; } },
+    { title: '7 000 шагов или тренировка', done: k => { const d = db.days[k]; return (d?.acts?.length || 0) > 0 || Math.max(d?.steps || 0, db.health?.[k]?.steps || 0) >= 7000; } },
+    { title: 'Держать всё вместе: еда, вода, норма', done: k => KAIZEN[1].done(k) && KAIZEN[2].done(k) && KAIZEN[4].done(k) },
+  ];
+  // без побочных эффектов: day(k) создал бы пустые дни в дневнике
+  function statsOf(k) { if (!db.days[k]) return { kcal: 0, p: 0, f: 0, c: 0, meals: 0, goal: db.settings.goal }; const t = dayTotals(k); return { ...t, meals: db.days[k].meals.length, goal: db.settings.goal + actKcal(k) }; }
+  const lastDays = n => { const now = new Date(); return Array.from({ length: n }, (_, i) => keyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (n - 1 - i)))); };
+  function kaizen() {
+    const z = db.settings.kaizen ||= { level: 0, since: '' };   // первая ступень засчитывает и прошлые дни — первые «победы» видны сразу
+    const week = lastDays(7), step = KAIZEN[Math.min(z.level, KAIZEN.length - 1)];
+    const marks = week.map(k => k >= z.since && step.done(k));
+    // ступень пройдена: 5 из 7 дней с момента, как её открыли (не раньше чем через 5 дней)
+    if (z.level < KAIZEN.length - 1 && marks.filter(Boolean).length >= 5) {
+      z.level++; z.since = today(); save();
+      setTimeout(() => { toast(`🎉 Новый уровень! Шаг ${z.level + 1}: ${KAIZEN[z.level].title.toLowerCase()}`, null, null, 5000); $('#goalCard').classList.add('level-up'); setTimeout(() => $('#goalCard').classList.remove('level-up'), 700); }, 400);
+      return kaizen();
+    }
+    return { z, step, marks, week };
+  }
+  function renderGoal() {
+    const p = db.profile, card = $('#goalCard');
+    card.hidden = selected !== today();
+    if (card.hidden) return;
+    const { z, step, marks } = kaizen();
+    const purpose = (p.purpose || '').trim();
+    $('#gcTitle').textContent = purpose || 'Ради чего вы стараетесь?';
+    const parts = [];
+    if (p.goalDate) { const d = Math.ceil((Date.parse(p.goalDate + 'T00:00') - Date.parse(today() + 'T00:00')) / 864e5); if (d >= 0) parts.push(d === 0 ? 'сегодня!' : `через ${d} ${pluralRu(d, 'день', 'дня', 'дней')}`); }
+    // % пути по весу: от первого взвешивания к последнему (сглаженный тренд отстаёт на недели и прячет прогресс)
+    const tgt = +p.target, ws = db.weights, start = ws[0]?.kg, now = ws.length >= 2 ? ws.at(-1).kg : null;
+    let pct = null;
+    if (tgt && start && now && Math.abs(start - tgt) >= 0.5) pct = Math.max(0, Math.min(100, Math.round((start - now) / (start - tgt) * 100)));
+    if (pct !== null) parts.push(`пройдено ${pct}% пути · ${String(Math.round(Math.abs(now - tgt) * 10) / 10).replace('.', ',')} кг до цели`);
+    else if (!purpose) parts.push('Напишите цель — она будет здесь каждый день');
+    else if (!tgt) parts.push('Укажите вес-цель — покажем, сколько пройдено');
+    else parts.push('Запишите вес 2 раза — покажем прогресс');
+    $('#gcSub').textContent = parts.join(' · ');
+    $('#gcBar').hidden = pct === null; if (pct !== null) $('#gcFill').style.width = `${Math.max(3, pct)}%`;
+    $('#gcLevel').textContent = `Шаг ${z.level + 1} из ${KAIZEN.length} · ${marks.filter(Boolean).length} из 5 дней`;
+    $('#gcStep').textContent = step.title;
+    $('#gcDots').innerHTML = marks.map((on, i) => `<i class="${on ? 'on' : ''}${i === 6 ? ' today' : ''}"></i>`).join('');
+  }
+  const pluralRu = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
+  $('#goalCard').onclick = () => {
+    $('#gsPurpose').value = db.profile.purpose || ''; $('#gsDate').value = db.profile.goalDate || ''; $('#gsTarget').value = db.profile.target || '';
+    $('#gsDate').min = today(); openDialog($('#goalSheet'), '#gsPurpose');
+  };
+  $('#gsIdeas').querySelectorAll('.chip').forEach(c => c.onclick = () => { $('#gsPurpose').value = c.textContent.replace(/^\S+\s/, ''); $('#gsPurpose').focus(); });
+  $('#gsSave').onclick = () => {
+    const t = +String($('#gsTarget').value).replace(',', '.');
+    if ($('#gsTarget').value && !(t >= 30 && t <= 300)) { toast('Вес-цель — от 30 до 300 кг'); return; }
+    db.profile.purpose = $('#gsPurpose').value.trim().slice(0, 60);
+    db.profile.goalDate = /^\d{4}-\d{2}-\d{2}$/.test($('#gsDate').value) ? $('#gsDate').value : '';
+    if ($('#gsTarget').value) db.profile.target = Math.round(t * 10) / 10;
+    save(); closeDialog($('#goalSheet')); render(); toast(db.profile.purpose ? 'Цель на главном экране — каждый день 💪' : 'Сохранено');
+  };
 
   /* ---------- dialogs: focus trap + scroll lock ---------- */
   const stack = [];

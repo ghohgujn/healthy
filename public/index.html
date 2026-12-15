@@ -104,6 +104,12 @@
 
       <button class="setup-banner" id="setupBanner" hidden><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес — 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
 
+      <button class="card goal-card" id="goalCard" aria-describedby="gcStep">
+        <span class="gc-top"><span class="gc-emoji" aria-hidden="true">🎯</span><span class="gc-text"><b id="gcTitle"></b><small id="gcSub"></small></span></span>
+        <span class="gc-bar" id="gcBar" hidden><i id="gcFill"></i></span>
+        <span class="gc-step"><small id="gcLevel"></small><b id="gcStep"></b><span class="gc-dots" id="gcDots" aria-hidden="true"></span></span>
+      </button>
+
       <section class="card cal-card" aria-labelledby="calTitle">
         <div class="cal-text">
           <p class="num" id="calLeft">0</p>
@@ -416,6 +422,23 @@
   </div>
 
   <!-- Settings sheet -->
+  <div class="sheet-wrap" id="goalSheet" hidden>
+    <div class="scrim" data-close></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="goalSheetTitle">
+      <div class="sheet-head"><h2 class="h2" id="goalSheetTitle">Ради чего я стараюсь</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body">
+        <p class="sub">Настоящая цель держит лучше любых цифр. Напишите, ради чего — она будет на главном экране каждый день.</p>
+        <label class="field"><span class="field-label">Моя цель</span><input class="input" id="gsPurpose" maxlength="60" placeholder="Например: Таиланд в июне в любимых шортах"></label>
+        <div class="chips" id="gsIdeas"><button type="button" class="chip">🏝 Отпуск на море</button><button type="button" class="chip">👗 Влезть в любимые джинсы</button><button type="button" class="chip">💍 Свадьба</button><button type="button" class="chip">🏃 Пробежать 10 км</button><button type="button" class="chip">❤️ Здоровье и энергия</button></div>
+        <div class="grid2">
+          <label class="field"><span class="field-label">Когда</span><input class="input" type="date" id="gsDate"></label>
+          <label class="field"><span class="field-label">Вес-цель, кг</span><input class="input" type="number" inputmode="decimal" id="gsTarget" min="30" max="300" step="0.1"></label>
+        </div>
+        <button class="btn btn-primary btn-block" id="gsSave">Сохранить цель</button>
+      </div>
+    </section>
+  </div>
+
   <div class="sheet-wrap" id="settingsSheet" hidden>
     <div class="scrim" data-close></div>
     <section class="sheet sheet-settings" role="dialog" aria-modal="true" aria-labelledby="setTitle">

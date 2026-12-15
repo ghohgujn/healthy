@@ -1443,6 +1443,7 @@ function coachEvening(u, date, weekly) {
   if (weekly && week.length >= 3) {
     const w = (data.weights || []).filter(x => x.date > shiftDay(date, -8)), prof = data.profile || {};
     const last = (data.weights || []).at?.(-1)?.kg ?? (data.weights || [])[(data.weights || []).length - 1]?.kg;
+    if (prof.purpose) { const dl = prof.goalDate ? Math.ceil((Date.parse(prof.goalDate + 'T00:00:00Z') - Date.parse(date + 'T00:00:00Z')) / 864e5) : null; lines.push('', `🎯 ${prof.purpose}${dl > 0 ? ` — осталось ${dl} дн.` : ''} Каждый день в норме приближает.`); }
     lines.push('', `Итоги недели: ${inNorm} из ${week.length} ${week.length === 1 ? 'дня' : 'дней'} с записями — в норме калорий.`);
     if (w.length >= 2) { const dk = Math.round((w[w.length - 1].kg - w[0].kg) * 10) / 10; lines.push(`Вес за неделю: ${dk > 0 ? '+' : dk < 0 ? '−' : ''}${String(Math.abs(dk)).replace('.', ',')} кг.`); }
     const start = (data.weights || [])[0]?.kg, tgt = +prof.target;

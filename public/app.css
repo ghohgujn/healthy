@@ -1901,3 +1901,23 @@ html.no-select { overscroll-behavior: none; }
 .ts-blob { width: min(78vw, 340px); fill: oklch(58% 0.2 28 / 0.88); transform: scale(0); animation: tsplat 0.35s 0.38s cubic-bezier(.2,1.6,.4,1) forwards; filter: drop-shadow(0 6px 18px oklch(40% 0.15 28 / 0.35)); }
 @keyframes tsplat { to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .ts-ball { display: none; } .ts-blob { animation: none; transform: scale(1); } .tomato-fly { display: none; } }
+
+/* карточка цели «ради чего» + шаг кайдзен */
+.goal-card { width: 100%; display: grid; gap: 10px; text-align: left; border: 0; padding: var(--space-md) var(--space-lg); margin-bottom: var(--space-sm); color: inherit; font: inherit; cursor: pointer; }
+.gc-top { display: flex; align-items: center; gap: 12px; }
+.gc-emoji { font-size: 28px; line-height: 1; }
+.gc-text { display: grid; min-width: 0; }
+.gc-text b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-text small, .gc-step small { color: var(--color-ink-2, inherit); opacity: 0.75; }
+.gc-bar { display: block; height: 8px; border-radius: 4px; background: var(--color-paper-3); overflow: hidden; }
+.gc-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--color-ok); transition: width 0.8s cubic-bezier(.2,.8,.2,1); }
+.gc-step { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 10px; padding-top: 10px; border-top: 1px solid var(--color-rule); }
+.gc-step small { grid-column: 1 / -1; font-size: 12px; }
+.gc-step b { font-size: 15px; }
+.gc-dots { display: flex; gap: 4px; }
+.gc-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--color-paper-3); }
+.gc-dots i.on { background: var(--color-ok); }
+.gc-dots i.today { outline: 2px solid var(--color-ok); outline-offset: 1px; }
+.goal-card.level-up { animation: gcpop 0.6s cubic-bezier(.2,1.6,.4,1); }
+@keyframes gcpop { 50% { transform: scale(1.03); } }
+#gsIdeas { margin: 8px 0 4px; }
