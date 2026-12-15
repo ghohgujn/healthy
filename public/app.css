@@ -1890,17 +1890,21 @@ html.no-select { overscroll-behavior: none; }
 .prefs-list .push-row { padding: 12px 0; cursor: pointer; }
 .prefs-list .push-row small { display: block; margin-top: 2px; line-height: 1.35; }
 
-/* 🍅 помидор: полёт у отправителя и шлепок у получателя */
+/* 🍅 помидор: полёт по дуге (Web Animations в social.js) и шлепок */
 .fc-tomato { font-size: 22px; margin-left: auto; }
-.tomato-fly { position: fixed; z-index: 120; font-size: 40px; pointer-events: none; animation: tfly 0.85s cubic-bezier(.3,.6,.4,1) forwards; }
-@keyframes tfly { 0% { transform: translate(0,0) rotate(0) scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(40px,-60vh) rotate(540deg) scale(0.5); opacity: 0; } }
-.tomato-splat { position: fixed; inset: 0; z-index: 120; pointer-events: none; display: grid; place-items: center; transition: opacity 0.5s ease; }
-.tomato-splat.out { opacity: 0; }
-.ts-ball { position: absolute; font-size: 90px; animation: tin 0.42s cubic-bezier(.5,0,.9,.5) forwards; }
-@keyframes tin { from { transform: translate(35vw,-55vh) scale(0.3) rotate(-200deg); } to { transform: translate(0,0) scale(1.4) rotate(0); opacity: 0.0; } }
-.ts-blob { width: min(78vw, 340px); fill: oklch(58% 0.2 28 / 0.88); transform: scale(0); animation: tsplat 0.35s 0.38s cubic-bezier(.2,1.6,.4,1) forwards; filter: drop-shadow(0 6px 18px oklch(40% 0.15 28 / 0.35)); }
-@keyframes tsplat { to { transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .ts-ball { display: none; } .ts-blob { animation: none; transform: scale(1); } .tomato-fly { display: none; } }
+.tmt { position: fixed; left: 0; top: 0; z-index: 140; pointer-events: none; line-height: 1; will-change: transform; filter: drop-shadow(0 6px 8px oklch(0% 0 0 / 0.3)); }
+.tsp { position: fixed; z-index: 139; width: calc(240px * var(--s, 1)); height: calc(240px * var(--s, 1)); margin: calc(-120px * var(--s, 1)) 0 0 calc(-120px * var(--s, 1)); pointer-events: none; transition: opacity 600ms ease; }
+.tsp.out { opacity: 0; }
+.tsp-blob { position: absolute; inset: 0; width: 100%; height: 100%; fill: oklch(56% 0.21 27 / 0.92); filter: drop-shadow(0 4px 14px oklch(38% 0.15 27 / 0.4)); transform: scale(0); animation: tspIn 300ms cubic-bezier(.2, 1.7, .4, 1) forwards; }
+.tsp-seed { fill: oklch(86% 0.12 95 / 0.9); }
+@keyframes tspIn { 0% { transform: scale(0.2) rotate(-20deg); } 100% { transform: scale(1) rotate(0); } }
+.tsp-drop { position: absolute; left: 50%; top: 50%; width: var(--d); height: var(--d); margin: calc(var(--d) / -2); border-radius: 50%; background: oklch(56% 0.21 27); animation: tspDrop 420ms cubic-bezier(.2, .8, .3, 1) forwards; }
+@keyframes tspDrop { from { transform: translate(0, 0) scale(0.4); } to { transform: translate(var(--dx), var(--dy)) scale(1); } }
+.tsp-drip { position: absolute; top: 62%; width: 12px; height: 0; border-radius: 0 0 8px 8px; background: oklch(52% 0.2 27 / 0.9); animation: tspDrip 1.6s cubic-bezier(.4, 0, .6, 1) forwards; }
+@keyframes tspDrip { to { height: var(--h); } }
+.tsp-lbl { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(0); white-space: nowrap; padding: 6px 12px; border-radius: var(--radius-pill); background: oklch(100% 0 0 / 0.95); color: oklch(30% 0.1 27); font-weight: 800; font-size: 15px; box-shadow: 0 4px 12px oklch(0% 0 0 / 0.25); animation: tspLbl 320ms 260ms cubic-bezier(.2, 1.6, .4, 1) forwards; }
+@keyframes tspLbl { to { transform: translate(-50%, -50%) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .tsp-blob, .tsp-drop, .tsp-drip, .tsp-lbl { animation-duration: 1ms; } }
 
 /* карточка цели «ради чего» + шаг кайдзен */
 .goal-card { width: 100%; display: grid; gap: 10px; text-align: left; border: 0; padding: var(--space-md) var(--space-lg); margin-bottom: var(--space-sm); color: inherit; font: inherit; cursor: pointer; }
@@ -2121,3 +2125,48 @@ details.refine[open] > summary::after, .refine[open] summary::after { content: n
 .refine-chips { gap: 12px; }
 .rc-note { margin: 4px 0 -4px; padding-top: 12px; border-top: 1px solid var(--color-rule); font-size: var(--text-xs); color: var(--color-muted); }
 .rc-note i { font-style: normal; color: var(--color-ok); }
+
+/* ================= Фит — живой советник ================= */
+.adv-fit { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 16px; background: color-mix(in oklch, var(--color-ok) 16%, transparent); }
+.fit { width: 40px; height: 40px; overflow: visible; }
+.fit-body { fill: oklch(74% 0.17 145); }
+.fit-leaf { fill: oklch(62% 0.17 150); transform-origin: 33px 12px; }
+.fit-stem { stroke: oklch(45% 0.08 60); stroke-width: 2; fill: none; stroke-linecap: round; }
+.fit-eyes ellipse { fill: oklch(22% 0.02 150); transform-box: fill-box; transform-origin: center; animation: fitBlink 4.2s infinite; }
+.fit-cheek { fill: oklch(72% 0.14 20 / 0.55); }
+.fit-mouth { stroke: oklch(22% 0.02 150); stroke-width: 2.4; fill: none; stroke-linecap: round; }
+@keyframes fitBlink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+.adv-fit.is-idle .fit { animation: fitBob 3.2s ease-in-out infinite; }
+.adv-fit.is-idle .fit-leaf { animation: fitLeaf 3.2s ease-in-out infinite; }
+@keyframes fitBob { 50% { transform: translateY(-2px); } }
+@keyframes fitLeaf { 50% { transform: rotate(-10deg); } }
+.adv-fit.is-think .fit { animation: fitThink 1.1s ease-in-out infinite; }
+.adv-fit.is-think .fit-eyes { transform: translate(2px, -3px); transition: transform 300ms var(--ease-out); }
+.adv-fit.is-think .fit-mouth { d: path("M28 46q4 0 8 0"); }
+@keyframes fitThink { 50% { transform: rotate(-6deg) translateY(-1px); } }
+.adv-fit.is-happy .fit { animation: fitHop 600ms cubic-bezier(.2, 1.6, .4, 1) 1; }
+.adv-fit.is-happy .fit-mouth { d: path("M24 44q8 8 16 0"); }
+@keyframes fitHop { 40% { transform: translateY(-6px) scale(1.06); } }
+
+.adv-bubble { position: relative; margin: 0; padding: 12px 14px; border-radius: 4px 18px 18px 18px; background: var(--color-paper-2); line-height: 1.45; text-wrap: pretty; }
+.adv-sum { font-weight: 600; }
+.adv-sum.typing::after { content: ''; display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -2px; background: currentColor; animation: blink 0.8s steps(2) infinite; }
+.adv-you { justify-self: end; max-width: 85%; margin: 0; padding: 10px 14px; border-radius: 18px 4px 18px 18px; background: var(--color-ink); color: var(--color-on-ink); font-weight: 600; }
+.adv-typing { display: inline-flex; gap: 5px; justify-self: start; padding: 14px 16px; }
+.adv-typing i { width: 8px; height: 8px; border-radius: 50%; background: var(--color-muted); animation: advdot 1s infinite ease-in-out; }
+.adv-typing i:nth-child(2) { animation-delay: 0.15s; } .adv-typing i:nth-child(3) { animation-delay: 0.3s; }
+.adv-in { animation: riseIn 360ms var(--ease-out) both; }
+.adv-after { display: grid; gap: 10px; }
+.adv-quick { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--space-lg)); padding: 2px var(--space-lg); scroll-snap-type: x proximity; }
+.adv-quick::-webkit-scrollbar { display: none; }
+.adv-q { flex: none; scroll-snap-align: start; min-height: 40px; padding: 0 14px; border-radius: var(--radius-pill); border: 1px solid var(--color-rule); background: var(--color-card); color: var(--color-ink); font: inherit; font-size: var(--text-sm); font-weight: 600; white-space: nowrap; transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.adv-q:active { transform: scale(0.96); background: var(--color-paper-2); }
+.adv-ask { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 4px; border-radius: var(--radius-pill); background: var(--color-paper-2); }
+.adv-ask .input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent; padding: 0 12px; }
+.adv-ask .input:focus { outline: none; }
+.adv-ask:focus-within { box-shadow: inset 0 0 0 2px var(--color-ink); }
+.adv-send { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--color-ink); color: var(--color-on-ink); transition: transform var(--dur-fast) var(--ease-out); }
+.adv-send svg { width: 18px; height: 18px; }
+.adv-send:active { transform: scale(0.92); }
+.adv-tips li { padding: 10px 12px; border-radius: 14px; background: var(--color-paper-2); grid-template-columns: 26px minmax(0, 1fr); }
+@media (prefers-reduced-motion: reduce) { .fit, .fit-leaf, .fit-eyes ellipse, .adv-in, .adv-typing i { animation: none !important; } }

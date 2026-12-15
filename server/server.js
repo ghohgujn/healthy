@@ -546,14 +546,15 @@ async function advice(me, body) {
   const scope = body.scope === 'month' ? 'month' : 'today';
   rate('adv:' + me.id, ADVICE_DAILY, 864e5);
   const facts = JSON.stringify(body.facts ?? {}).replace(/[<>]/g, ' ');
+  const ask = String(body.ask || '').replace(/[<>\n\r]/g, ' ').trim().slice(0, 160);
   if (facts.length > 24_000) throw fail(413, 'Слишком много данных');
   const d = new Date().toISOString().slice(0, 10); if (d !== aiDay) { aiDay = d; aiCount = 0; aiAnon = 0; }
   if (aiCount >= AI_DAILY) throw fail(503, 'Сегодня лимит нейросети исчерпан. Попробуйте завтра.');
   aiCount++;
-  const ask = async model => {
+  const askModel = async model => {
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 35_000);
     try {
-      const b = { model: model.id, max_completion_tokens: AI_MAX_TOKENS, messages: [{ role: 'system', content: PROMPT_ADVICE }, { role: 'user', content: `<scope>${scope}</scope>\n<facts>${facts}</facts>` }] };
+      const b = { model: model.id, max_completion_tokens: AI_MAX_TOKENS, messages: [{ role: 'system', content: PROMPT_ADVICE }, { role: 'user', content: `<scope>${scope}</scope>\n<facts>${facts}</facts>${ask ? `\n<question>${ask}</question>` : ''}` }] };
       if (REASONING !== 'off' && AI_THINKS(model.id)) b.reasoning_effort = 'low';
       const r = await callAI(JSON.stringify(b), ctl.signal);
       if (!r.ok) throw new Error('AI ' + r.status);
@@ -563,13 +564,13 @@ async function advice(me, body) {
       return j;
     } finally { clearTimeout(tm); }
   };
-  let j; try { j = await ask(MODELS.gemini); } catch (e) { console.error('advice', e.message); j = await ask(MODELS.fast).catch(e2 => { console.error('advice2', e2.message); return null; }); }
+  let j; try { j = await askModel(MODELS.gemini); } catch (e) { console.error('advice', e.message); j = await askModel(MODELS.fast).catch(e2 => { console.error('advice2', e2.message); return null; }); }
   if (!j) throw fail(502, 'Советник сейчас не отвечает — попробуйте через минуту');
   const str = (v, n) => String(v ?? '').replace(/[<>]/g, '').trim().slice(0, n);
   const m = j.meal && Array.isArray(j.meal.items) && j.meal.items.length ? {
     when: str(j.meal.when, 20), kcal: Math.round(+j.meal.kcal) || 0, p: Math.round(+j.meal.p) || 0,
     items: j.meal.items.slice(0, 5).map(i => ({ name: str(i?.name, 50), grams: Math.round(+i?.grams) || 0 })).filter(i => i.name) } : null;
-  return { scope, at: now(), summary: str(j.summary, 400), tips: j.tips.slice(0, 4).map(t => ({ title: str(t?.title, 60), text: str(t?.text, 400) })).filter(t => t.text), meal: scope === 'today' ? m : null };
+  return { scope, ask, at: now(), summary: str(j.summary, 400), tips: j.tips.slice(0, 4).map(t => ({ title: str(t?.title, 60), text: str(t?.text, 400) })).filter(t => t.text), meal: scope === 'today' ? m : null };
 }
 // Личные подсказки с телефона: обычные порции человека (после его правок) и диаметр его тарелки.
 // Это данные пользователя — чистим от разметки и ограничиваем объём, чтобы не раздувать запрос.

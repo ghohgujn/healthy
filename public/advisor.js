@@ -81,39 +81,77 @@
     : `${keyBack(0)}|${[...Array(30)].reduce((a, _, i) => a + (dayOf(keyBack(i))?.meals?.length || 0), 0)}`;
   const cacheKey = scope => 'hf.advice.' + scope;
   const getCache = scope => { try { return JSON.parse(localStorage.getItem(cacheKey(scope)) || 'null'); } catch { return null; } };
-  const busy = { today: false, month: false };
 
-  async function load(scope) {
-    if (busy[scope]) return; busy[scope] = true; paint(scope);
+  // Фит — живой помощник: моргает, «думает» во время запроса, радуется ответу
+  const MASCOT = `<svg class="fit" viewBox="0 0 64 64" aria-hidden="true"><path class="fit-leaf" d="M33 10c2-6 9-8 14-6-1 6-7 10-14 8z"/><path class="fit-stem" d="M32 14c0-3 1-5 2-6"/>
+    <ellipse class="fit-body" cx="32" cy="38" rx="22" ry="21"/><ellipse class="fit-cheek" cx="19" cy="43" rx="4" ry="2.6"/><ellipse class="fit-cheek" cx="45" cy="43" rx="4" ry="2.6"/>
+    <g class="fit-eyes"><ellipse cx="24" cy="35" rx="3.2" ry="4"/><ellipse cx="40" cy="35" rx="3.2" ry="4"/></g><path class="fit-mouth" d="M26 45q6 5 12 0"/></svg>`;
+  const QUICK = { today: ['Что съесть дальше?', 'Как добрать белок?', 'Хочу сладкое — можно?', 'Иду в кафе — что выбрать?'],
+    month: ['Почему вес стоит?', 'Что мешает больше всего?', 'Как не срываться вечером?'] };
+  function greeting(scope) {
+    if (scope === 'month') return 'Посмотрю ваш месяц и найду, что даст больше всего результата.';
+    const h = new Date().getHours(), k = HF.today(), t = totals(k), goal = db().settings.goal + HF.actKcal(k), left = r0(goal - t.kcal);
+    const hi = h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер';
+    const n = dayOf(k)?.meals?.length || 0;
+    if (!n) return `${hi}! Пока ничего не записано — подскажу, с чего начать день.`;
+    if (left > 150) return `${hi}! Осталось ${left} ккал — помогу распределить, чтобы закрыть день в норме.`;
+    if (left >= -150) return `${hi}! Вы почти точно в норме — отличный день 👏`;
+    return `${hi}! Сегодня +${-left} ккал — без паники, подскажу, как сгладить.`;
+  }
+  const busy = { today: false, month: false };
+  let lastAsk = { today: '', month: '' }, typedAt = { today: 0, month: 0 };
+
+  async function load(scope, ask = '') {
+    if (busy[scope]) return; busy[scope] = true; lastAsk[scope] = ask; paint(scope);
     try {
       const facts = scope === 'today' ? todayFacts() : monthFacts();
-      const r = await S().api('/api/advice', { method: 'POST', body: { scope, facts } });
+      const r = await S().api('/api/advice', { method: 'POST', body: { scope, facts, ask } });
       try { localStorage.setItem(cacheKey(scope), JSON.stringify({ sig: sig(scope), day: HF.today(), r })); } catch {}
+      typedAt[scope] = r.at;
     } catch (e) { HF.toast(e.message || 'Советник не ответил'); }
     busy[scope] = false; paint(scope);
+  }
+  // ответ «печатается»: сначала сводка по буквам, затем советы по одному
+  function typeIn(box) {
+    const sum = box.querySelector('.adv-sum'); if (!sum || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const full = sum.textContent; sum.textContent = ''; sum.classList.add('typing'); let i = 0;
+    const tick = () => { i = Math.min(full.length, i + 2); sum.textContent = full.slice(0, i); if (i < full.length) setTimeout(tick, 14); else sum.classList.remove('typing'); };
+    tick();
+    box.querySelectorAll('.adv-meal, .adv-tips li, .adv-after').forEach((el, j) => { el.style.animationDelay = `${Math.min(1.6, full.length * 0.007) + j * 0.12}s`; el.classList.add('adv-in'); });
   }
 
   function paint(scope) {
     const box = $(scope === 'today' ? '#advToday' : '#advMonth'); if (!box) return;
     const me = S()?.me, c = getCache(scope), fresh = c && (scope === 'month' ? c.day === HF.today() || Date.now() - c.r.at < 3 * 864e5 : c.day === HF.today());
-    const title = scope === 'today' ? 'Советник на сегодня' : 'Разбор месяца';
-    const head = `<div class="adv-head"><span class="adv-ico" aria-hidden="true">✨</span><div><h2 class="h2">${title}</h2>
-      <p class="sub">${fresh ? `ИИ · ${hm(c.r.at)}${c.day !== HF.today() ? ` · ${new Date(c.r.at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}` : ''}` : scope === 'today' ? 'Что съесть дальше, чтобы закрыть день в норме' : 'Что мешает результату и что изменить в первую очередь'}</p></div></div>`;
-    if (!me) { box.innerHTML = head + `<button class="btn btn-ghost btn-sm adv-btn" data-adv-login>Войти, чтобы получить совет</button>`; box.querySelector('[data-adv-login]').onclick = () => HF.showTab('chats'); return; }
-    if (busy[scope]) { box.innerHTML = head + `<div class="adv-load" role="status"><i></i><i></i><i></i><span>Смотрю ваш ${scope === 'today' ? 'день' : 'месяц'}…</span></div>`; return; }
+    const title = scope === 'today' ? 'Фит · советник' : 'Фит · разбор месяца';
+    const state = busy[scope] ? 'think' : fresh ? 'happy' : 'idle';
+    const head = `<div class="adv-head"><span class="adv-fit is-${state}">${MASCOT}</span><div><h2 class="h2">${title}</h2>
+      <p class="sub">${busy[scope] ? 'думаю над вашими цифрами…' : fresh ? `ответил в ${hm(c.r.at)}` : 'персональный ИИ-нутрициолог'}</p></div></div>`;
+    const quick = q => `<div class="adv-quick">${QUICK[scope].map(x => `<button type="button" class="adv-q" data-ask="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+      <form class="adv-ask"><input class="input" maxlength="160" placeholder="${scope === 'today' ? 'Спросите своё: можно ли пиццу вечером?' : 'Спросите про свой месяц…'}" aria-label="Свой вопрос советнику" value="${esc(q || '')}"><button class="adv-send" type="submit" aria-label="Спросить"><svg><use href="#i-send"/></svg></button></form>`;
+    const bind = () => {
+      box.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => load(scope, b.dataset.ask));
+      box.querySelector('[data-adv-go]')?.addEventListener('click', () => load(scope));
+      const f = box.querySelector('.adv-ask'); if (f) f.onsubmit = e => { e.preventDefault(); const v = f.querySelector('input').value.trim(); if (v.length >= 3) load(scope, v); else f.querySelector('input').focus(); };
+    };
+    if (!me) { box.innerHTML = head + `<p class="adv-bubble">${esc(greeting(scope))}</p><button class="btn btn-ghost btn-sm adv-btn" data-adv-login>Войти, чтобы спросить</button>`; box.querySelector('[data-adv-login]').onclick = () => HF.showTab('chats'); return; }
+    if (busy[scope]) {
+      box.innerHTML = head + (lastAsk[scope] ? `<p class="adv-you">${esc(lastAsk[scope])}</p>` : '') + `<div class="adv-bubble adv-typing" role="status"><i></i><i></i><i></i><span class="sr-only">Думаю…</span></div>`; return;
+    }
     if (!fresh) {
-      const empty = scope === 'today' ? false : [...Array(30)].filter((_, i) => dayOf(keyBack(i))?.meals?.length).length < 3;
-      box.innerHTML = head + (empty ? `<p class="sub adv-note">Запишите еду хотя бы за 3 дня — тогда разбор будет по делу.</p>` : '') +
-        `<button class="btn btn-primary adv-btn" data-adv-go>${scope === 'today' ? 'Получить совет' : 'Разобрать месяц'}</button>`;
-      box.querySelector('[data-adv-go]').onclick = () => load(scope); return;
+      const empty = scope === 'month' && [...Array(30)].filter((_, i) => dayOf(keyBack(i))?.meals?.length).length < 3;
+      box.innerHTML = head + `<p class="adv-bubble">${esc(empty ? 'Запишите еду хотя бы за 3 дня — тогда разбор будет по делу. А пока можно спросить что угодно про питание.' : greeting(scope))}</p>
+        <button class="btn btn-primary adv-btn" data-adv-go>${scope === 'today' ? 'Дай совет на сегодня' : 'Разобрать месяц'}</button>` + quick('');
+      bind(); return;
     }
     const r = c.r, changed = c.sig !== sig(scope);
-    box.innerHTML = head + `<p class="adv-sum">${esc(r.summary)}</p>
+    box.innerHTML = head + (r.ask ? `<p class="adv-you">${esc(r.ask)}</p>` : '') + `<p class="adv-bubble adv-sum">${esc(r.summary)}</p>
       ${r.meal ? `<div class="adv-meal"><p class="adv-meal-h">🍽 На ${esc(r.meal.when || 'следующий приём')}${r.meal.kcal ? ` · ≈${r.meal.kcal} ккал${r.meal.p ? `, ${r.meal.p} г белка` : ''}` : ''}</p>
         <ul>${r.meal.items.map(i => `<li><span>${esc(i.name)}</span><b>${i.grams ? i.grams + ' г' : ''}</b></li>`).join('')}</ul></div>` : ''}
       <ol class="adv-tips">${r.tips.map(t => `<li>${t.title ? `<b>${esc(t.title)}</b>` : ''}<p>${esc(t.text)}</p></li>`).join('')}</ol>
-      <button class="btn ${changed ? 'btn-primary' : 'btn-ghost'} btn-sm adv-btn" data-adv-go>${changed ? 'Обновить — в дневнике новые записи' : 'Обновить совет'}</button>`;
-    box.querySelector('[data-adv-go]').onclick = () => load(scope);
+      <div class="adv-after">${changed ? `<button class="btn btn-primary btn-sm adv-btn" data-adv-go>Обновить — в дневнике новые записи</button>` : ''}${quick('')}</div>`;
+    bind();
+    if (typedAt[scope] === r.at) { typedAt[scope] = 0; typeIn(box); }
   }
 
   window.HFAdvisor = { render: () => paint('today'), renderMonth: () => paint('month'), todayFacts, monthFacts };

@@ -1086,20 +1086,49 @@
 
   /* ================= 🍅 помидоры ================= */
   // Кинуть: помидор летит от кнопки вверх. Сервер не даст кинуть одному человеку чаще раза в день.
+  const RM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const BLOB = 'M100 28c14 0 18 22 32 20s24-16 34-4-8 26 0 38 26 10 24 26-22 12-26 26 10 30-4 38-24-10-38-4-18 30-34 30-18-24-32-28-30 12-38 0 8-26-2-38-30-8-28-24 22-14 26-28-12-28 0-38 24 6 36 0 20-34 50-34z';
+  // полёт по дуге: из точки a в точку b, с вращением и «сплющиванием» перед ударом
+  function flyTomato(a, b, size, ms) {
+    const t = document.createElement('div'); t.className = 'tmt'; t.textContent = '🍅'; t.style.fontSize = size + 'px';
+    document.body.appendChild(t);
+    const dx = b.x - a.x, dy = b.y - a.y, lift = Math.max(120, Math.abs(dx) * 0.5 + 80), N = 14, frames = [];
+    for (let i = 0; i <= N; i++) {
+      const k = i / N, x = a.x + dx * k, y = a.y + dy * k - lift * 4 * k * (1 - k), sc = 0.7 + 0.5 * Math.sin(Math.PI * k);
+      frames.push({ transform: `translate(${x - size / 2}px, ${y - size / 2}px) rotate(${k * 720}deg) scale(${sc})`, offset: k });
+    }
+    return t.animate(frames, { duration: ms, easing: 'cubic-bezier(.35,.1,.6,1)', fill: 'forwards' }).finished.then(() => t.remove());
+  }
+  // шлепок в точке: клякса, капли разлетаются, по экрану — подтёки
+  function splatAt(x, y, scale = 1, drips = false, label = '') {
+    const o = document.createElement('div'); o.className = 'tsp'; o.style.left = x + 'px'; o.style.top = y + 'px'; o.style.setProperty('--s', scale);
+    const drops = Array.from({ length: 7 }, (_, i) => { const ang = (i / 7) * Math.PI * 2 + Math.random(), r = 60 + Math.random() * 50; return `<i class="tsp-drop" style="--dx:${Math.cos(ang) * r}px;--dy:${Math.sin(ang) * r}px;--d:${4 + Math.random() * 8}px"></i>`; }).join('');
+    const dr = drips ? Array.from({ length: 4 }, (_, i) => `<i class="tsp-drip" style="left:${20 + i * 18 + Math.random() * 8}%;--h:${50 + Math.random() * 90}px;animation-delay:${200 + i * 90}ms"></i>`).join('') : '';
+    o.innerHTML = `<svg class="tsp-blob" viewBox="0 0 200 200" aria-hidden="true"><path d="${BLOB}"/><circle cx="70" cy="80" r="10" class="tsp-seed"/><circle cx="120" cy="110" r="8" class="tsp-seed"/><circle cx="95" cy="130" r="7" class="tsp-seed"/></svg>${drops}${dr}${label ? `<span class="tsp-lbl">${label}</span>` : ''}`;
+    document.body.appendChild(o);
+    setTimeout(() => o.classList.add('out'), drips ? 2400 : 900);
+    setTimeout(() => o.remove(), drips ? 3000 : 1400);
+  }
+  // Кинуть: помидор летит от кнопки по дуге в аватарку человека; аватарка вздрагивает. Сервер не даст кинуть одному человеку чаще раза в день.
   async function throwTomato(uid, name, fromEl) {
     if (!me) { HF.toast('Войдите, чтобы кидать помидоры'); return; }
-    try { await api(`/api/tomato/${uid}`, { method: 'POST' }); }
-    catch (e) { HF.toast(e.message); return; }
-    try { navigator.vibrate?.(20); } catch {}
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const r = (fromEl || document.body).getBoundingClientRect(), t = document.createElement('div');
-      t.className = 'tomato-fly'; t.textContent = '🍅';
-      t.style.left = `${r.left + r.width / 2 - 20}px`; t.style.top = `${r.top + r.height / 2 - 20}px`;
-      document.body.appendChild(t); setTimeout(() => t.remove(), 900);
+    const box = fromEl?.closest('.fcard, .uview, .chat') || document;
+    const target = box.querySelector(`[data-user="${uid}"] .avatar, .avatar`) || null;
+    const req = api(`/api/tomato/${uid}`, { method: 'POST' });
+    if (!RM()) {
+      const r = (fromEl || document.body).getBoundingClientRect(), a = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      const tr = target?.getBoundingClientRect(), b = tr && tr.width ? { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 } : { x: innerWidth / 2, y: innerHeight * 0.25 };
+      try { navigator.vibrate?.(15); } catch {}
+      flyTomato(a, b, 40, 650).then(() => {
+        splatAt(b.x, b.y, 0.45);
+        try { navigator.vibrate?.([25, 30, 40]); } catch {}
+        target?.animate([{ transform: 'none' }, { transform: 'translateX(-4px) rotate(-6deg)' }, { transform: 'translateX(4px) rotate(5deg)' }, { transform: 'none' }], { duration: 380 });
+      });
     }
-    HF.toast(`🍅 Помидор полетел в ${name}!`);
+    try { await req; } catch (e) { HF.toast(e.message); return; }
+    setTimeout(() => HF.toast(`🍅 Попали в ${name}! Ему придёт напоминание записать еду`), RM() ? 0 : 700);
   }
-  // Получить: при открытии приложения или по пушу — помидор влетает и размазывается по экрану
+  // Получить: при открытии приложения или по пушу — помидоры влетают из-за края и шлёпаются об экран с подтёками
   let tomatoBusy = false;
   async function checkTomatoes() {
     if (!me || tomatoBusy || document.hidden) return; tomatoBusy = true;
@@ -1107,15 +1136,20 @@
       const { list } = await api('/api/tomatoes');
       if (!list.length) return;
       const names = [...new Set(list.map(x => x.from.name))];
-      splat();
-      HF.toast(`🍅 ${names.slice(0, 2).join(' и ')}${names.length > 2 ? ` и ещё ${names.length - 2}` : ''} ${list.length > 1 ? 'кидают' : 'кинул(а)'} в вас помидор — пора записать еду!`, 'Записать', () => HF.showTab('today'), 6000);
+      list.slice(0, 3).forEach((x, i) => setTimeout(() => splat(x.from.name), i * 550));
+      setTimeout(() => HF.toast(`🍅 ${names.slice(0, 2).join(' и ')}${names.length > 2 ? ` и ещё ${names.length - 2}` : ''} ${list.length > 1 ? 'кидают' : 'кинул(а)'} в вас помидор — пора записать еду!`, 'Записать', () => HF.showTab('today'), 6000), 900);
     } catch {} finally { tomatoBusy = false; }
   }
-  function splat() {
+  function splat(from = '') {
     try { navigator.vibrate?.([30, 40, 60]); } catch {}
-    const o = document.createElement('div'); o.className = 'tomato-splat'; o.setAttribute('aria-hidden', 'true');
-    o.innerHTML = `<span class="ts-ball">🍅</span><svg class="ts-blob" viewBox="0 0 200 200"><path d="M100 28c14 0 18 22 32 20s24-16 34-4-8 26 0 38 26 10 24 26-22 12-26 26 10 30-4 38-24-10-38-4-18 30-34 30-18-24-32-28-30 12-38 0 8-26-2-38-30-8-28-24 22-14 26-28-12-28 0-38 24 6 36 0 20-34 50-34z"/><circle cx="40" cy="172" r="7"/><circle cx="172" cy="40" r="6"/><circle cx="182" cy="150" r="9"/><circle cx="18" cy="60" r="5"/></svg>`;
-    document.body.appendChild(o); setTimeout(() => o.classList.add('out'), 1700); setTimeout(() => o.remove(), 2300);
+    const b = { x: innerWidth * (0.3 + Math.random() * 0.4), y: innerHeight * (0.25 + Math.random() * 0.3) };
+    const label = from ? `🍅 от ${esc(from)}` : '';
+    if (RM()) { splatAt(b.x, b.y, 1, false, label); return; }
+    const left = Math.random() < 0.5, a = { x: left ? -40 : innerWidth + 40, y: innerHeight * (0.6 + Math.random() * 0.3) };
+    flyTomato(a, b, 70, 520).then(() => {
+      splatAt(b.x, b.y, 1.15, true, label);
+      document.querySelector('.app')?.animate([{ transform: 'none' }, { transform: 'translate(3px,-2px)' }, { transform: 'translate(-3px,2px)' }, { transform: 'none' }], { duration: 260 });
+    });
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkTomatoes(); });
 
@@ -1227,7 +1261,7 @@
   $('#chatAva').onclick = $('#chatName').onclick = () => { if (peer && !peer.bot) window.HFPosts?.openUser(peer.id); };
   window.HFSocial = {
     onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { renderAccountCard(); renderHealthCard(); renderPushUI(); loadPrefs(); } if (name === 'activity') renderHealthCard(); },
-    onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial, throwTomato,
+    onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial, throwTomato, splat,
     get friends() { return friends; },
     get me() { return me; },
     get justRegistered() { return justReg; },
