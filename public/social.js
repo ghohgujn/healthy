@@ -18,21 +18,16 @@
     // Safari иногда рвёт запрос с Blob в теле («Load failed») — отправляем байтами
     if (opts.body instanceof Blob) { o.body = new Uint8Array(await opts.body.arrayBuffer()); o.headers['Content-Type'] = (opts.body.type || 'application/octet-stream').split(';')[0]; }
     else if (opts.body !== undefined) { o.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body); o.headers['Content-Type'] = 'application/json'; }
-    let r, data;
+    let r;
     for (let attempt = 0; ; attempt++) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), path === '/api/me' ? 5000 : o.method === 'GET' ? 12000 : 35000);
-      try {
-        r = await fetch(path, { ...o, signal: ctrl.signal });
-        data = await r.json();
-        break;
-      }
+      try { r = await fetch(path, o); break; }
       catch (e) {
         if (attempt < 1 && (o.method === 'GET' || path === '/api/media')) { await new Promise(res => setTimeout(res, 800)); continue; }
         logError(path, e);
         throw Object.assign(new Error('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.'), { network: true });
-      } finally { clearTimeout(timer); }
+      }
     }
+    const data = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(data.error || 'Нет связи с сервером'), { status: r.status });
     return data;
   }
@@ -63,56 +58,13 @@
     : m.kind === 'voice' ? 'Голосовое сообщение' : m.kind === 'video' ? 'Видеосообщение' : 'Фото';
 
   /* ================= account ================= */
-  const habits = $('#habits'), choices = ['meals', 'water', 'evening', 'tomato'];
-  let prefsOwner;
-  function paintHabits(pref) {
-    for (const k of choices) habits.elements[k].checked = pref[k];
-    habits.elements.board.value = pref.board;
-    habits.querySelectorAll('input[type=time]').forEach((el, i) => el.value = pref.times[i]);
-    habits.querySelector('fieldset').disabled = false;
-  }
-  async function loadHabits() {
-    habits.hidden = !me || !!mock;
-    if (habits.hidden) { prefsOwner = null; return; }
-    if (prefsOwner === me.id) return;
-    const uid = me.id; prefsOwner = uid;
-    habits.querySelector('fieldset').disabled = true;
-    try {
-      const pref = await api('/api/habits');
-      if (me?.id === uid) paintHabits(pref);
-    } catch { prefsOwner = null; HF.toast('Не удалось загрузить настройки напоминаний'); }
-  }
-  habits.onsubmit = async e => {
-    e.preventDefault();
-    const times = [...habits.querySelectorAll('input[type=time]')].map(el => el.value);
-    const prefs = Object.fromEntries(choices.map(k => [k, habits.elements[k].checked]));
-    const active = times.filter((t, i) => i < 3 ? prefs.meals : prefs.water).sort();
-    const minutes = t => +t.slice(0,2) * 60 + +t.slice(3);
-    if (active.some((t,i) => i && minutes(t) - minutes(active[i-1]) < 30)) return HF.toast('Разнесите напоминания хотя бы на 30 минут');
-    const body = { ...prefs, times, board: habits.elements.board.value, tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
-    const fieldset = habits.querySelector('fieldset'), uid = me?.id; fieldset.disabled = true;
-    try {
-      const r = await api('/api/habits', { method: 'PUT', body });
-      if (uid !== me?.id) return;
-      paintHabits(r);
-      if ((r.meals || r.water) && await pushStatus() !== 'on') HF.toast('Часы сохранены. Подключите уведомления выше.', 'Настроить', () => $('#pushCard').scrollIntoView());
-      else HF.toast('Настройки сохранены');
-    } catch (e) { HF.toast(e.message); }
-    finally { if (uid === me?.id) fieldset.disabled = false; }
-  };
-
   async function boot() {
-    if (DEMO) { try { me = (await api('/api/me')).me; } catch { me = null; } if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(false); HF.render(); } renderAuth(); renderAccountCard(); renderHealthCard(); if (me) refreshSocial(); return; }
+    if (DEMO) { try { me = (await api('/api/me')).me; } catch { me = null; } if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(); HF.render(); } renderAuth(); renderAccountCard(); renderHealthCard(); if (me) refreshSocial(); return; }
     try { me = (await api('/api/me')).me; } catch { me = null; }
     // имя из аккаунта, если в профиле на телефоне его ещё нет
-    if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(false); HF.render(); }
+    if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(); HF.render(); }
     renderAuth(); renderAccountCard(); renderHealthCard();
-    if (tab === 'profile') { loadHabits(); window.HFPosts?.refresh(); }
-    else if (tab === 'feed') window.HFPosts?.refresh();
-    if (me) {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (tz && tz !== me.tz) api('/api/me', { method: 'PATCH', body: { tz } }).catch(() => {});
-      refreshSocial(); restoreIfEmpty().then(pullHealth); syncPush(true); route(); window.HFShare?.afterAuth();
+    if (me) { await refreshSocial(); pullHealth(); restoreIfEmpty(); syncPush(true); route(); window.HFShare?.afterAuth();
       // первый запуск с экрана «Домой» на iPhone — тот самый момент, когда уведомления наконец можно включить
       if (standalone) maybeAskPush('standalone', 2500); else if (friends.length) maybeAskPush('start', 6000); }
     // пришёл по ссылке друга без аккаунта — сразу экран «вас зовут», даже если онбординг уже проходили на этом телефоне
@@ -160,16 +112,12 @@
   }
   async function pushProfile() {
     if (!me) return;
-    const uid = me.id, p = HF.db.profile, body = { name: p.name || me.name, stats: stats() };
+    const p = HF.db.profile, body = { name: p.name || me.name, stats: stats() };
     try { body.tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}   // сервер считает «сегодня» по часам телефона
     if (p.avatar && !me.avatar) {
       try { body.avatar = (await uploadImage(p.avatar)).id; } catch (e) { logError('avatar', e); }
     }
-    if (me?.id !== uid) return;
-    try {
-      const r = await api('/api/me', { method: 'PATCH', body });
-      if (me?.id === uid) me = { ...me, ...r.me };
-    } catch {}
+    try { me = { ...me, ...(await api('/api/me', { method: 'PATCH', body })).me }; } catch {}
   }
   function stats() {
     const s = HF.streakInfo(), d = new Date(); let w = 0;
@@ -219,13 +167,12 @@
       const b = $('#logoutBtn');
       if (Date.now() - outArm > 3000) { outArm = Date.now(); b.textContent = 'Точно выйти?'; setTimeout(() => { if (b.isConnected && Date.now() - outArm >= 2900) b.textContent = 'Выйти'; }, 3100); return; }
       b.disabled = true; b.textContent = 'Сохраняю…'; clearTimeout(syncT);
-      let saved = true; try { await writing; await HF.hydrated; await putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) }); } catch { saved = false; }
+      let saved = true; try { await putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) }); } catch { saved = false; }
       await dropPush(); try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
-      me = null; justReg = false; clearTimeout(pushT); clearTimeout(syncT); syncDirty = false;
-      delete $('#purpose').dataset.dirty; delete $('#weighInput').dataset.dirty;
+      me = null; justReg = false;
       if (saved) {
-        const name = ''; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.media?.clear(); HF.save(false); HF.photos?.clear();
-        for (const k of ['hf.syncAt', 'hf.pending', 'hf.ref', 'hf.refPost']) try { localStorage.removeItem(k); } catch {}
+        const name = ''; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.media?.clear(); HF.save(); HF.photos?.clear();
+        for (const k of ['hf.syncAt', 'hf.ref', 'hf.refPost']) try { localStorage.removeItem(k); } catch {}
         HF.render(); HF.toast('Вы вышли. Дневник сохранён в облаке — войдите, и он вернётся');
       } else HF.toast('Вы вышли. Нет связи — дневник оставлен на этом телефоне, чтобы ничего не потерять', null, null, 7000);
       boot();
@@ -255,78 +202,45 @@
   /* ================= cloud backup ================= */
   let syncT;
   let syncDirty = false;
-  function onSave() {
-    if (DEMO) return;
-    lsSet('hf.pending', '1');
-    if (!me || (HF.db.owner && HF.db.owner !== me.id)) return;
-    syncDirty = true; clearTimeout(syncT); syncT = setTimeout(() => { syncDirty = false; syncUp(); }, 1500); schedulePush(); }
+  function onSave() { if (!me || DEMO) return; syncDirty = true; clearTimeout(syncT); syncT = setTimeout(() => { syncDirty = false; syncUp(); }, 1500); schedulePush(); }
   // свернули или закрыли приложение — досылаем сразу, не дожидаясь таймера (иначе тренер и второй телефон не увидят последнюю запись)
   const flushSync = () => { if (syncDirty && me) { syncDirty = false; clearTimeout(syncT); syncUp(); } };
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushSync(); });
   addEventListener('pagehide', flushSync);
-  let writing = Promise.resolve();
-  function syncUp() {
-    const uid = me?.id;
-    writing = writing.then(() => uid && uid === me?.id && writeDiary(uid));
-    return writing;
-  }
-  async function writeDiary(uid) {
+  async function syncUp() {
     const el = $('#syncInfo');
     try {
       await HF.hydrated;   // пока превью не подгрузились с телефона, в облако не пишем — иначе копия ушла бы без фото
-      if (me?.id !== uid || HF.db.owner !== uid) return;
       // фото старше 30 дней в облако не шлём — иначе за пару месяцев копия упирается в лимит
       await putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) });
-      if (!syncDirty && me?.id === uid) lsSet('hf.pending', '0');
       if (el) el.textContent = `Копия сохранена ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
-    } catch (e) { if (me?.id === uid) { syncDirty = true; lsSet('hf.pending', '1'); } if (el) el.textContent = `Копия не сохранилась: ${e.message}`; }
+    } catch (e) { if (el) el.textContent = `Копия не сохранилась: ${e.message}`; }
   }
   // Облачная копия с версией: сервер принимает запись, только если с прошлого раза её никто не перезаписал.
   // Записал другой телефон — забираем его копию, объединяем со своей и отправляем уже общую.
   const syncAt = () => +(lsGet('hf.syncAt') || 0);
   async function putSync(copy, tries = 0) {
-    if (!me || me.id !== copy.owner || (HF.db.owner && HF.db.owner !== me.id)) throw new Error('Смена пользователя');
-    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 25000);
-    let r, j;
-    try {
-      r = await fetch('/api/sync', { method: 'PUT', signal: ctrl.signal, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': String(syncAt()) }, body: JSON.stringify(copy) });
-      j = await r.json();
-    } finally { clearTimeout(timer); }
-    if (me?.id !== copy.owner) throw new Error('Смена пользователя');
+    const r = await fetch('/api/sync', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': String(syncAt()) }, body: JSON.stringify(copy) });
+    const j = await r.json().catch(() => ({}));
     if (r.status === 409 && tries < 2) { await pullMerge(true); return putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) }, tries + 1); }
     if (!r.ok) throw new Error(j.error || 'Нет связи с сервером');
     lsSet('hf.syncAt', String(j.at || 0));
   }
-  // Фото не должны мешать синхронизации цифр. Оставляем запас до серверного предела 8 МБ.
-  function trimThumbs(db) {
-    const cut = Date.now() - 30 * 864e5, days = {};
-    let budget = 5500000;
-    for (const k of Object.keys(db.days).sort().reverse()) {
-      const d = db.days[k];
-      days[k] = { ...d, meals: d.meals.map(m => {
-        if (!m.thumb) return m;
-        if (m.time < cut || m.thumb.length > budget) return { ...m, thumb: '' };
-        budget -= m.thumb.length;
-        return m;
-      }) };
-    }
-    return days;
-  }
+  const trimThumbs = db => { const cut = Date.now() - 30 * 864e5, days = {}; for (const [k, d] of Object.entries(db.days)) days[k] = { ...d, meals: d.meals.map(m => m.time < cut ? { ...m, thumb: '' } : m) }; return days; };
   // подтянуть правки с другого устройства (дёшево: сервер отвечает «без изменений», если копия не менялась)
   async function pullMerge(force) {
-    if (!me || DEMO || HF.db.owner !== me.id) return;
-    const uid = me.id;
+    if (!me || DEMO) return;
     try {
       await HF.hydrated;
       const r = await api(`/api/sync?since=${force ? 0 : syncAt()}`);
-      if (me?.id !== uid || r.unchanged || !r.data || r.at < syncAt()) return;
+      if (r.unchanged || !r.data) return;
       if (r.data.owner && r.data.owner !== me.id) return;
-      HF.db = HF.mergeDb(HF.db, r.data); HF.db.owner = me.id;
-      lsSet('hf.syncAt', String(r.at || 0)); HF.save(false); HF.render();
+      const before = JSON.stringify(HF.db.days);
+      HF.db = HF.mergeDb(HF.db, r.data); HF.db.owner = me.id; lsSet('hf.syncAt', String(r.at || 0)); HF.save();
+      if (JSON.stringify(HF.db.days) !== before) HF.render();
     } catch {}
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pullMerge(false); });
-  addEventListener('online', () => { if (!me || HF.db.owner !== me.id) boot(); else if (lsGet('hf.pending') === '1') onSave(); });
   // Новый аккаунт на телефоне, где был дневник другого аккаунта, — начинаем с чистого дневника.
   function claimDiary() {
     if (HF.db.owner && HF.db.owner !== me.id) { const name = HF.db.profile.name; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.render(); }
@@ -334,27 +248,20 @@
   }
   // При входе: если на телефоне дневник другого аккаунта — заменяем облачным; иначе объединяем записи двух устройств.
   async function restoreIfEmpty() {
-    const uid = me?.id; if (!uid) return;
     try {
       await HF.hydrated;
-      const since = HF.db.owner === uid ? syncAt() : 0;
-      const r = await api('/api/sync?since=' + since), local = HF.db;
-      if (me?.id !== uid || (since && syncAt() !== since)) return;
-      if (r.unchanged) {
-        if (lsGet('hf.pending') === '1') onSave();
-        return;
-      }
-      const foreign = local.owner && local.owner !== uid;
-      const next = foreign ? HF.validDb(r.data || { days: {} }) : r.data ? HF.mergeDb(local, r.data) : local;
-      if (!next) return;
+      const r = await api('/api/sync'), local = HF.db; lsSet('hf.syncAt', String(r.at || 0));
+      const foreign = local.owner && local.owner !== me.id;
+      if (!r.data) { if (foreign) { HF.db = HF.validDb({ days: {} }); HF.db.owner = me.id; HF.save(); HF.render(); } else { local.owner = me.id; syncUp(); } return; }
+      const next = foreign ? HF.validDb(r.data) : HF.mergeDb(local, r.data); if (!next) return;
+      next.owner = me.id;
       const count = db => Object.values(db.days).reduce((a, d) => a + d.meals.length, 0);
       const added = count(next) - (foreign ? 0 : count(local));
-      next.owner = uid; HF.db = next; HF.save(false); HF.render();
-      lsSet('hf.syncAt', String(r.at || 0));
-      if (!foreign && (!since || lsGet('hf.pending') === '1')) onSave();
+      HF.db = next; HF.save(); HF.render(); syncUp();
+      // без «Отменить»: вернуть чужой дневник значило бы отправить его в облако этого аккаунта
       if (foreign) HF.toast('Загружен дневник этого аккаунта');
       else if (added > 0) HF.toast(`Из облака добавлено приёмов пищи: ${added}`);
-    } catch (e) { logError('restore', e); }
+    } catch {}
   }
 
   /* ================= «Здоровье» ================= */
@@ -363,17 +270,11 @@
     if (!me) return;
     try {
       const from = HF.keyOf(new Date(Date.now() - 60 * 864e5));
-      const uid = me.id, r = await api('/api/health?from=' + from);
-      if (me?.id !== uid || HF.db.owner !== uid) return;
+      const r = await api('/api/health?from=' + from);
       healthLast = r.last || null;
       HF.db.health ||= {};
-      let changed = false;
-      for (const d of r.days) {
-        const old = HF.db.health[d.date];
-        if (old?.steps === (d.steps || 0) && old?.active_kcal === (d.active_kcal || 0)) continue;
-        HF.db.health[d.date] = { steps: d.steps || 0, active_kcal: d.active_kcal || 0 }; changed = true;
-      }
-      if (changed) { HF.save(); HF.render(); }
+      for (const d of r.days) HF.db.health[d.date] = { steps: d.steps || 0, active_kcal: d.active_kcal || 0 };
+      HF.save(); HF.render();
     } catch {}
   }
   setInterval(() => { if (me && !document.hidden) pullHealth(); }, 10 * 60 * 1000);
@@ -926,23 +827,12 @@
     const item = (id, ico, title, sub, danger) => `<button class="am-item${danger ? ' danger' : ''}" data-act="${id}"><span class="am-ico"><svg><use href="#${ico}"/></svg></span><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
     $('#cmList').innerHTML = [
       item('profile', 'i-user', 'Открыть профиль', ''),
-      info.state === 'friends' ? item('tomato', 'i-bell', '🍅 Кинуть помидор', 'Напомнить записать БЖУ · раз в день') : '',
       info.iCoach ? item('diary', 'i-cal', 'Дневник подопечного', 'Еда с фото, вода, активность, вес') : '',
       info.myCoach ? item('uncoach', 'i-x', 'Убрать из тренеров', 'Дневник снова станет закрытым', true)
         : info.state === 'friends' ? item('coach', 'i-spark', 'Назначить тренером', COACH_WHAT) : '',
     ].join('');
     $('#cmList').querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
       const a = b.dataset.act;
-      if (a === 'tomato') {
-        b.disabled = true;
-        try {
-          await api('/api/friends/' + u0.id + '/tomato', { method: 'POST' });
-          HF.closeDialog($('#chatMenu')); HF.toast('🍅 Напоминание отправлено');
-          if (peer === u0) loadMsgs();
-        } catch (e) { HF.toast(e.message); }
-        finally { b.disabled = false; }
-        return;
-      }
       if (a === 'profile' || a === 'diary') { HF.closeDialog($('#chatMenu')); window.HFPosts?.openUser(u0.id, a === 'diary'); return; }
       try {
         await api(`/api/coach/${u0.id}`, { method: a === 'coach' ? 'POST' : 'DELETE' });
@@ -1059,11 +949,7 @@
   if ('serviceWorker' in navigator && !mock) {
     navigator.serviceWorker.register('/sw.js').then(r => { swReg = r; }).catch(e => logError('sw', e));
     navigator.serviceWorker.addEventListener('message', e => {
-      if (e.data?.type === 'push') {
-        const d = e.data.data;
-        if (/^(meal|water)\d$/.test(d?.tag) && !document.hidden) HF.toast(d.body, 'Открыть', () => HF.showTab('today'), 6500);
-        else refreshSocial();
-      }
+      if (e.data?.type === 'push') refreshSocial();
       if (e.data?.type === 'open') route(e.data.url);
     });
   }
@@ -1265,7 +1151,7 @@
   /* ================= hooks ================= */
   $('#chatAva').onclick = $('#chatName').onclick = () => { if (peer && !peer.bot) window.HFPosts?.openUser(peer.id); };
   window.HFSocial = {
-    onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { loadHabits(); renderAccountCard(); renderHealthCard(); renderPushUI(); } if (name === 'activity') renderHealthCard(); },
+    onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { renderAccountCard(); renderHealthCard(); renderPushUI(); } if (name === 'activity') renderHealthCard(); },
     onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial,
     get friends() { return friends; },
     get me() { return me; },
