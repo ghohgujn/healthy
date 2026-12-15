@@ -64,7 +64,7 @@
     // имя из аккаунта, если в профиле на телефоне его ещё нет
     if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(); HF.render(); }
     renderAuth(); renderAccountCard(); renderHealthCard();
-    if (me) { await refreshSocial(); pullHealth(); restoreIfEmpty(); syncPush(true); route(); window.HFShare?.afterAuth();
+    if (me) { await refreshSocial(); checkTomatoes(); pullHealth(); restoreIfEmpty(); syncPush(true); route(); window.HFShare?.afterAuth();
       // первый запуск с экрана «Домой» на iPhone — тот самый момент, когда уведомления наконец можно включить
       if (standalone) maybeAskPush('standalone', 2500); else if (friends.length) maybeAskPush('start', 6000); }
     // пришёл по ссылке друга без аккаунта — сразу экран «вас зовут», даже если онбординг уже проходили на этом телефоне
@@ -827,6 +827,7 @@
     const item = (id, ico, title, sub, danger) => `<button class="am-item${danger ? ' danger' : ''}" data-act="${id}"><span class="am-ico"><svg><use href="#${ico}"/></svg></span><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
     $('#cmList').innerHTML = [
       item('profile', 'i-user', 'Открыть профиль', ''),
+      item('tomato', 'i-bell', '🍅 Кинуть помидор', 'Напомнить записать еду — раз в день'),
       info.iCoach ? item('diary', 'i-cal', 'Дневник подопечного', 'Еда с фото, вода, активность, вес') : '',
       info.myCoach ? item('uncoach', 'i-x', 'Убрать из тренеров', 'Дневник снова станет закрытым', true)
         : info.state === 'friends' ? item('coach', 'i-spark', 'Назначить тренером', COACH_WHAT) : '',
@@ -834,6 +835,7 @@
     $('#cmList').querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
       const a = b.dataset.act;
       if (a === 'profile' || a === 'diary') { HF.closeDialog($('#chatMenu')); window.HFPosts?.openUser(u0.id, a === 'diary'); return; }
+      if (a === 'tomato') { HF.closeDialog($('#chatMenu')); throwTomato(u0.id, u0.name, b); return; }
       try {
         await api(`/api/coach/${u0.id}`, { method: a === 'coach' ? 'POST' : 'DELETE' });
         HF.closeDialog($('#chatMenu'));
@@ -949,7 +951,7 @@
   if ('serviceWorker' in navigator && !mock) {
     navigator.serviceWorker.register('/sw.js').then(r => { swReg = r; }).catch(e => logError('sw', e));
     navigator.serviceWorker.addEventListener('message', e => {
-      if (e.data?.type === 'push') refreshSocial();
+      if (e.data?.type === 'push') { refreshSocial(); if (e.data.data?.tag === 'tomato') checkTomatoes(); }
       if (e.data?.type === 'open') route(e.data.url);
     });
   }
@@ -1058,6 +1060,55 @@
     if (lsGet('hf.pushRep') === `${me.id}:${v}`) return;
     try { await api('/api/push/state', { method: 'POST', body: { state: st, platform: platformName() } }); lsSet('hf.pushRep', `${me.id}:${v}`); } catch {}
   }
+  /* ================= 🍅 помидоры ================= */
+  // Кинуть: помидор летит от кнопки вверх. Сервер не даст кинуть одному человеку чаще раза в день.
+  async function throwTomato(uid, name, fromEl) {
+    if (!me) { HF.toast('Войдите, чтобы кидать помидоры'); return; }
+    try { await api(`/api/tomato/${uid}`, { method: 'POST' }); }
+    catch (e) { HF.toast(e.message); return; }
+    try { navigator.vibrate?.(20); } catch {}
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const r = (fromEl || document.body).getBoundingClientRect(), t = document.createElement('div');
+      t.className = 'tomato-fly'; t.textContent = '🍅';
+      t.style.left = `${r.left + r.width / 2 - 20}px`; t.style.top = `${r.top + r.height / 2 - 20}px`;
+      document.body.appendChild(t); setTimeout(() => t.remove(), 900);
+    }
+    HF.toast(`🍅 Помидор полетел в ${name}!`);
+  }
+  // Получить: при открытии приложения или по пушу — помидор влетает и размазывается по экрану
+  let tomatoBusy = false;
+  async function checkTomatoes() {
+    if (!me || tomatoBusy || document.hidden) return; tomatoBusy = true;
+    try {
+      const { list } = await api('/api/tomatoes');
+      if (!list.length) return;
+      const names = [...new Set(list.map(x => x.from.name))];
+      splat();
+      HF.toast(`🍅 ${names.slice(0, 2).join(' и ')}${names.length > 2 ? ` и ещё ${names.length - 2}` : ''} ${list.length > 1 ? 'кидают' : 'кинул(а)'} в вас помидор — пора записать еду!`, 'Записать', () => HF.showTab('today'), 6000);
+    } catch {} finally { tomatoBusy = false; }
+  }
+  function splat() {
+    try { navigator.vibrate?.([30, 40, 60]); } catch {}
+    const o = document.createElement('div'); o.className = 'tomato-splat'; o.setAttribute('aria-hidden', 'true');
+    o.innerHTML = `<span class="ts-ball">🍅</span><svg class="ts-blob" viewBox="0 0 200 200"><path d="M100 28c14 0 18 22 32 20s24-16 34-4-8 26 0 38 26 10 24 26-22 12-26 26 10 30-4 38-24-10-38-4-18 30-34 30-18-24-32-28-30 12-38 0 8-26-2-38-30-8-28-24 22-14 26-28-12-28 0-38 24 6 36 0 20-34 50-34z"/><circle cx="40" cy="172" r="7"/><circle cx="172" cy="40" r="6"/><circle cx="182" cy="150" r="9"/><circle cx="18" cy="60" r="5"/></svg>`;
+    document.body.appendChild(o); setTimeout(() => o.classList.add('out'), 1700); setTimeout(() => o.remove(), 2300);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkTomatoes(); });
+
+  /* настройки: напоминания о еде и воде, помидоры, доска почёта (хранятся на сервере — напоминания шлёт он) */
+  let prefs = null;
+  async function loadPrefs() {
+    if (!me) return;
+    try { prefs = await api('/api/prefs'); } catch { return; }
+    document.querySelectorAll('#prefsList [data-pref]').forEach(el => { el.checked = !!prefs[el.dataset.pref]; });
+  }
+  document.querySelectorAll('#prefsList [data-pref]').forEach(el => el.addEventListener('change', async () => {
+    const k = el.dataset.pref, v = el.checked;
+    try { prefs = await api('/api/prefs', { method: 'PUT', body: { [k]: v } }); }
+    catch (e) { el.checked = !v; HF.toast(e.message); return; }
+    if (v && (k === 'meals' || k === 'water') && await pushStatus() !== 'on') HF.toast('Чтобы напоминания приходили, подключите уведомления выше');
+  }));
+
   async function renderPushUI() {
     const st = await pushStatus();
     const label = { on: 'Включены на этом устройстве', off: 'Выключены', denied: 'Запрещены в настройках телефона', 'ios-install': 'Нужно добавить на экран «Домой»', inapp: 'Откройте в Safari или Chrome', 'ios-old': 'Нужна iOS 16.4+', unsupported: 'Браузер не поддерживает' }[st];
@@ -1151,8 +1202,8 @@
   /* ================= hooks ================= */
   $('#chatAva').onclick = $('#chatName').onclick = () => { if (peer && !peer.bot) window.HFPosts?.openUser(peer.id); };
   window.HFSocial = {
-    onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { renderAccountCard(); renderHealthCard(); renderPushUI(); } if (name === 'activity') renderHealthCard(); },
-    onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial,
+    onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { renderAccountCard(); renderHealthCard(); renderPushUI(); loadPrefs(); } if (name === 'activity') renderHealthCard(); },
+    onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial, throwTomato,
     get friends() { return friends; },
     get me() { return me; },
     get justRegistered() { return justReg; },

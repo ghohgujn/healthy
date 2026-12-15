@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { loadVapid, sendPush } from './push.js';
+import { localMinute, usualMealTimes, dueReminder, cleanPrefs } from './reminders.js';
 import { createRequire } from 'node:module';
 // те же формулы, что в приложении; в пакете "type": "module" файл грузится как ESM и кладёт HFCalc в globalThis
 const calcMod = createRequire(import.meta.url)('../public/calc.js');
@@ -84,13 +85,16 @@ db.exec(`CREATE TABLE IF NOT EXISTS post_media (media TEXT PRIMARY KEY, post_id 
 CREATE INDEX IF NOT EXISTS post_media_post ON post_media (post_id);
 CREATE INDEX IF NOT EXISTS comments_media ON comments (media);
 CREATE INDEX IF NOT EXISTS reports_media ON reports (media);`);
+db.exec(`CREATE TABLE IF NOT EXISTS user_prefs (user_id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tomatoes (id INTEGER PRIMARY KEY, sender INTEGER NOT NULL, recipient INTEGER NOT NULL, day TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, UNIQUE (sender, recipient, day));
+CREATE INDEX IF NOT EXISTS tomatoes_to ON tomatoes (recipient, seen);`);
 db.exec('PRAGMA optimize');
 const now = () => Date.now();
 // дайджест дневника: то, что нужно сводке дня и помощнику (10 последних дней без фото), — единицы килобайт вместо мегабайт
 function syncDigest(data) {
   const keys = Object.keys(data.days || {}).sort().slice(-10), days = {}, health = {};
   const arr = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object');   // битые данные одного человека не должны ронять сервер
-  for (const k of keys) { const d = data.days[k] && typeof data.days[k] === 'object' ? data.days[k] : {}; days[k] = { meals: arr(d.meals).map(m => ({ items: arr(m.items).map(i => ({ grams: i.grams, kcal_100: i.kcal_100, p_100: i.p_100, f_100: i.f_100, c_100: i.c_100, fat: i.fat, role: i.role })) })), water: +d.water || 0, acts: arr(d.acts), steps: +d.steps || 0 }; }
+  for (const k of keys) { const d = data.days[k] && typeof data.days[k] === 'object' ? data.days[k] : {}; days[k] = { waterAt: +d.waterAt || 0, meals: arr(d.meals).map(m => ({ time: +m.time || 0, items: arr(m.items).map(i => ({ grams: i.grams, kcal_100: i.kcal_100, p_100: i.p_100, f_100: i.f_100, c_100: i.c_100, fat: i.fat, role: i.role })) })), water: +d.water || 0, acts: arr(d.acts), steps: +d.steps || 0 }; }
   const hl = data.health && typeof data.health === 'object' ? data.health : {};
   for (const k of Object.keys(hl).sort().slice(-10)) health[k] = hl[k];
   const { avatar, ...profile } = data.profile && typeof data.profile === 'object' ? data.profile : {};
@@ -829,6 +833,34 @@ async function api(req, res, url) {
     return send(res, 200, { post: { id: post.id, title: x.title || '', kcal: x.kcal || 0, p: x.p || 0, f: x.f || 0, c: x.c || 0, day: !!x.day, card: `/media/${post.og || post.media}`, author: pub(a) } });
   }
   const me = need(req);
+  // настройки напоминаний и участия: еда, вода, помидоры, доска почёта
+  if (p === '/api/prefs' && M === 'GET') return send(res, 200, prefsOf(me.id));
+  if (p === '/api/prefs' && M === 'PUT') {
+    rate('prefs:' + me.id, 30, 600_000);
+    const v = cleanPrefs({ ...prefsOf(me.id), ...(await json(req, 2048)) });
+    q('INSERT INTO user_prefs (user_id, data) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET data = excluded.data').run(me.id, JSON.stringify(v));
+    return send(res, 200, v);
+  }
+  // 🍅 «Кинуть помидор»: напомнить человеку записать еду. Можно любому из ленты, но одному человеку — раз в день,
+  // всего не больше 15 в день; кто выключил помидоры в настройках, тому кинуть нельзя.
+  const tm = /^\/api\/tomato\/(\d+)$/.exec(p);
+  if (tm && M === 'POST') {
+    const to = q('SELECT id, name, tz FROM users WHERE id = ?').get(+tm[1]);
+    if (!to || to.id === me.id || to.id === BOT_ID) throw fail(404, 'Пользователь не найден');
+    if (!prefsOf(to.id).tomato) throw fail(403, `${to.name} не принимает помидоры`);
+    const day = dayKeyTz(now(), to.tz);
+    if (q('SELECT 1 FROM tomatoes WHERE sender = ? AND recipient = ? AND day = ?').get(me.id, to.id, day)) throw fail(429, `Вы уже кидали помидор в ${to.name} сегодня`);
+    rate('tomato:' + me.id, 15, 864e5);
+    q('INSERT INTO tomatoes (sender, recipient, day, created) VALUES (?, ?, ?, ?)').run(me.id, to.id, day, now());
+    notify(to.id, { title: `🍅 ${me.name} кинул(а) в вас помидор!`, body: 'Пора записать еду и БЖУ — откройте дневник.', url: '/?tab=today', tag: 'tomato' });
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/tomatoes' && M === 'GET') {
+    const rows = q(`SELECT t.id, t.created, u.id uid, u.name FROM tomatoes t JOIN users u ON u.id = t.sender
+      WHERE t.recipient = ? AND t.seen = 0 ORDER BY t.id DESC LIMIT 10`).all(me.id);
+    if (rows.length) q('UPDATE tomatoes SET seen = 1 WHERE recipient = ? AND seen = 0').run(me.id);
+    return send(res, 200, { list: rows.map(r => ({ id: r.id, created: r.created, from: { id: r.uid, name: r.name } })) });
+  }
   if (p === '/api/invite' && M === 'GET') {
     return send(res, 200, { code: inviteCode(me), joined: q('SELECT COUNT(*) n FROM users WHERE ref_by = ?').get(me.id).n, og: me.og ? `/media/${me.og}` : '' });
   }
@@ -1425,17 +1457,34 @@ function coachSay(uid, text) {
   q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(BOT_ID, uid, 'text', text, null, null, now(), null);
   notify(uid, { title: 'Помощник по питанию', body: text.split('\n').slice(0, 2).join(' · ').slice(0, 140), url: `/?chat=${BOT_ID}`, tag: 'coach' });
 }
+const prefsOf = uid => { const r = q('SELECT data FROM user_prefs WHERE user_id = ?').get(uid); let v = null; try { v = r && JSON.parse(r.data); } catch {} return cleanPrefs(v); };
+// Напоминания записать еду и воду — по привычкам человека (server/reminders.js). Только тем, у кого включены пуши.
+function remindTick(id, tz, today) {
+  if (!q('SELECT 1 FROM push_subs WHERE user_id = ? LIMIT 1').get(id)) return;
+  const prefs = prefsOf(id); if (!prefs.meals && !prefs.water) return;
+  const u = q('SELECT id, sync_digest, sync_at FROM users WHERE id = ?').get(id);
+  let data = null; try { data = u.sync_digest ? JSON.parse(u.sync_digest) : null; } catch {}
+  if (!data?.days) return;
+  const t = now(), sent = kind => !!q('SELECT 1 FROM coach_log WHERE user_id = ? AND day = ? AND kind = ?').get(id, today, kind);
+  const r = dueReminder({ minute: localMinute(t, tz), now: t, tz, day: data.days[today] || {}, usual: usualMealTimes(data.days, tz, today),
+    waterGoal: +data.settings?.waterGoal || 2000, prefs, sent });
+  if (!r) return;
+  q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, r.kind);
+  notify(id, { title: 'Healthy Fit', body: r.body, url: '/?tab=today', tag: 'remind' });
+}
 const COACH_HELLO = 'Привет! Я помощник по питанию 👋\nКаждое утро пришлю итоги вчерашнего дня — когда всё уже записано: калории, белок, воду и один совет. По понедельникам — итоги недели и сколько осталось до цели.\nЗаписывайте еду — фото, голосом или удержав камеру — и смотрите свой прогресс в «Профиль → Прогресс».';
 let coachBusy = false;
 async function coachTick() {
-  if (!BOT_ID || coachBusy) return; coachBusy = true;
+  if (coachBusy) return; coachBusy = true;
   try {
     const since = now() - 30 * 864e5;
     const ids = q(`SELECT u.id, u.tz FROM users u WHERE u.id != ? AND (u.sync_at > ? OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.created > ?))`).all(BOT_ID, since, since);
     for (const { id, tz } of ids) {
       await new Promise(r => setImmediate(r));   // по одному человеку за раз: сервер продолжает отвечать остальным
       try {
-        const { hour, weekday } = clockTz(tz), today = dayKeyTz(now(), tz);   // вечер — по часам самого человека
+        const { hour, weekday } = clockTz(tz), today = dayKeyTz(now(), tz);
+        try { remindTick(id, tz, today); } catch (e) { console.error('remind', id, e.message); }
+        if (!BOT_ID) continue;   // вечер — по часам самого человека
         if (!q('SELECT 1 FROM coach_log WHERE user_id = ? AND kind = ?').get(id, 'hello')) {
           q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, 'hello'); coachSay(id, COACH_HELLO);
         }
@@ -1460,7 +1509,7 @@ async function coachTick() {
     }
   } catch (e) { console.error('coach', e.message); } finally { coachBusy = false; }
 }
-setTimeout(coachTick, Number(process.env.COACH_DELAY_MS || 20_000)); setInterval(coachTick, 10 * 60_000);
+setTimeout(coachTick, Number(process.env.COACH_DELAY_MS || 20_000)); setInterval(coachTick, 10 * 60_000);   // окно отправки напоминания — 40 мин, тик раз в 10 мин успевает
 
 // страховка: необработанная ошибка в фоне пишется в лог, а не роняет сервер в цикл перезапусков
 process.on('unhandledRejection', e => console.error('unhandledRejection', e?.stack || e));

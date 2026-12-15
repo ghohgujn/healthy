@@ -88,6 +88,7 @@
         <div class="uv-actions">
           <button class="btn btn-${act[1]} btn-sm" id="uvFriend" ${act[2] ? 'disabled' : ''}>${act[0]}</button>
           ${u.state === 'friends' ? '<button class="btn btn-primary btn-sm" id="uvChat">Написать</button>' : ''}
+          ${u.id !== S().me?.id ? '<button class="btn btn-ghost btn-sm" id="uvTomato" aria-label="Кинуть помидор — напомнить записать еду">🍅 Помидор</button>' : ''}
         </div>
         ${u.iCoach || (S().me?.admin && u.id !== S().me.id) ? '<section class="cd" id="coachDiary"></section>' : ''}
         <div class="uv-grid">${r.posts.length ? grid(r.posts, '') + (!r.visible && u.postsCount > r.posts.length ? '<p class="sub small grid-note">Остальные публикации видят только друзья</p>' : '')
@@ -95,6 +96,7 @@
       bindGrid($('#uvBody'));
       if ($('#coachDiary')) { renderDiary(u, cdDays); if (toDiary) setTimeout(() => $('#coachDiary')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); }
       $('#uvChat')?.addEventListener('click', () => { HF.closeDialog(uv); S().openChat(u); });
+      $('#uvTomato')?.addEventListener('click', e => S().throwTomato(u.id, u.name, e.currentTarget));
       $('#uvFriend').onclick = async () => {
         if (u.state === 'friends') {
           HF.toast(`Удалить ${u.name} из друзей?`, 'Удалить', async () => { await api(`/api/friends/${u.id}`, { method: 'DELETE' }).catch(e => HF.toast(e.message)); S().refreshSocial(); openUser(u.id); }, 5000);
@@ -221,6 +223,7 @@
         <button class="fc-btn like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится"><svg><use href="#${p.liked ? 'i-heart' : 'i-heart-o'}"/></svg><span>${p.likes || ''}</span></button>
         <button class="fc-btn" data-open="${p.id}" aria-label="Комментарии${p.comments ? `: ${p.comments}` : ''}"><svg><use href="#i-comment"/></svg><span>${p.comments || ''}</span></button>
         <button class="fc-btn" data-send="${p.id}" aria-label="Поделиться"><svg><use href="#i-share"/></svg></button>
+        ${p.mine ? '' : `<button class="fc-btn fc-tomato" data-tomato="${p.author.id}" data-name="${esc(p.author.name)}" aria-label="Кинуть помидор: напомнить ${esc(p.author.name)} записать еду">🍅</button>`}
       </div>
       <div class="fc-text"><p class="fc-title">${esc(p.meta?.title || '')}</p><p class="fc-macros">${macros(p.meta)}</p>
         ${p.caption ? `<p class="fc-cap"><b>${esc(p.author.name)}</b> ${esc(p.caption)}</p>` : ''}
@@ -237,6 +240,7 @@
   function bindCards(root, list) {
     bindGal(root);
     root.querySelectorAll('[data-user]').forEach(b => b.onclick = () => openUser(+b.dataset.user));
+    root.querySelectorAll('[data-tomato]').forEach(b => b.onclick = () => S().throwTomato(+b.dataset.tomato, b.dataset.name, b));
     root.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openPost(+b.dataset.open, true));
     root.querySelectorAll('[data-send]').forEach(b => b.onclick = () => {
       const p = list.find(x => x.id === +b.dataset.send); if (!p) return;

@@ -1884,3 +1884,20 @@ html.no-select { overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) { .pa-bell { animation: none; } }
 .au-push { color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
 .au-push.on { color: var(--color-ok); }
+
+/* настройки напоминаний в карточке уведомлений */
+.prefs-list { display: grid; gap: 0; margin-top: var(--space-sm); }
+.prefs-list .push-row { padding: 12px 0; cursor: pointer; }
+.prefs-list .push-row small { display: block; margin-top: 2px; line-height: 1.35; }
+
+/* 🍅 помидор: полёт у отправителя и шлепок у получателя */
+.fc-tomato { font-size: 22px; margin-left: auto; }
+.tomato-fly { position: fixed; z-index: 120; font-size: 40px; pointer-events: none; animation: tfly 0.85s cubic-bezier(.3,.6,.4,1) forwards; }
+@keyframes tfly { 0% { transform: translate(0,0) rotate(0) scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(40px,-60vh) rotate(540deg) scale(0.5); opacity: 0; } }
+.tomato-splat { position: fixed; inset: 0; z-index: 120; pointer-events: none; display: grid; place-items: center; transition: opacity 0.5s ease; }
+.tomato-splat.out { opacity: 0; }
+.ts-ball { position: absolute; font-size: 90px; animation: tin 0.42s cubic-bezier(.5,0,.9,.5) forwards; }
+@keyframes tin { from { transform: translate(35vw,-55vh) scale(0.3) rotate(-200deg); } to { transform: translate(0,0) scale(1.4) rotate(0); opacity: 0.0; } }
+.ts-blob { width: min(78vw, 340px); fill: oklch(58% 0.2 28 / 0.88); transform: scale(0); animation: tsplat 0.35s 0.38s cubic-bezier(.2,1.6,.4,1) forwards; filter: drop-shadow(0 6px 18px oklch(40% 0.15 28 / 0.35)); }
+@keyframes tsplat { to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ts-ball { display: none; } .ts-blob { animation: none; transform: scale(1); } .tomato-fly { display: none; } }

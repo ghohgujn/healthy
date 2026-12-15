@@ -263,6 +263,12 @@
       <div class="card prof-card" id="pushCard" hidden>
         <div class="row-between"><div><h2 class="h2">Уведомления</h2><p class="sub" id="pushCardSub">Сообщения, заявки в друзья и комментарии</p></div></div>
         <div class="push-row" id="pushRow"></div>
+        <div class="prefs-list" id="prefsList">
+          <label class="push-row"><div><b>Напоминать записать еду</b><small class="sub">Через 45 минут после вашего обычного завтрака, обеда и ужина — только если ещё не записали</small></div><input type="checkbox" class="switch" data-pref="meals"></label>
+          <label class="push-row"><div><b>Напоминать про воду</b><small class="sub">В 11:30 и 16:30, если вода отстаёт от нормы</small></div><input type="checkbox" class="switch" data-pref="water"></label>
+          <label class="push-row"><div><b>Принимать помидоры 🍅</b><small class="sub">Друзья и люди из ленты могут напомнить вам записать еду — раз в день</small></div><input type="checkbox" class="switch" data-pref="tomato"></label>
+          <label class="push-row"><div><b>Показывать меня на доске почёта</b><small class="sub">Имя и сколько дней за месяц вы были в норме калорий</small></div><input type="checkbox" class="switch" data-pref="board"></label>
+        </div>
       </div>
 
       <button class="btn btn-ghost settings-btn" id="openSettings"><svg><use href="#i-sliders"/></svg>Настройки и данные</button>
