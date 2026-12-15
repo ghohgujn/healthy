@@ -55,7 +55,7 @@ self.addEventListener('push', e => {
     const apple = /iPhone|iPad|Macintosh/.test(self.navigator.userAgent);
     if (!apple && wins.some(w => w.visibilityState === 'visible' && w.focused)) return;
     await self.registration.showNotification(d.title || 'Healthy Fit', {
-      body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag || undefined, renotify: Boolean(d.tag),
+      body: d.body || '', icon: d.icon || '/icon-192.png', badge: '/icon-192.png', tag: d.tag || undefined, renotify: Boolean(d.tag), timestamp: Date.now(),
       data: { url: d.url || '/' },
     });
     if (self.navigator && 'setAppBadge' in self.navigator) try { await self.navigator.setAppBadge(); } catch {}

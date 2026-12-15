@@ -951,7 +951,7 @@
   if ('serviceWorker' in navigator && !mock) {
     navigator.serviceWorker.register('/sw.js').then(r => { swReg = r; }).catch(e => logError('sw', e));
     navigator.serviceWorker.addEventListener('message', e => {
-      if (e.data?.type === 'push') { refreshSocial(); if (e.data.data?.tag === 'tomato') checkTomatoes(); }
+      if (e.data?.type === 'push') { refreshSocial(); if (e.data.data?.tag === 'tomato') checkTomatoes(); else inAppBanner(e.data.data || {}); }
       if (e.data?.type === 'open') route(e.data.url);
     });
   }
@@ -1060,6 +1060,30 @@
     if (lsGet('hf.pushRep') === `${me.id}:${v}`) return;
     try { await api('/api/push/state', { method: 'POST', body: { state: st, platform: platformName() } }); lsSet('hf.pushRep', `${me.id}:${v}`); } catch {}
   }
+  /* ================= всплывашка внутри приложения ================= */
+  // Пришёл пуш, а приложение открыто: сверху выезжает карточка — фото, имя, текст. Тап — открыть, смахнуть вверх — скрыть.
+  // В открытой переписке с этим же человеком не показываем: сообщение и так видно.
+  let banTimer = 0;
+  function inAppBanner(d) {
+    if (document.hidden || !d.title) return;
+    if (d.from && peer?.id === d.from.id && !chatEl.hidden) return;
+    let el = $('#inapp');
+    if (!el) { el = document.createElement('div'); el.id = 'inapp'; el.className = 'inapp'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    const who = d.from ? avaHTML(d.from, 'inapp-ava') : `<span class="avatar inapp-ava inapp-logo" aria-hidden="true"><svg><use href="#i-bell"/></svg></span>`;
+    el.innerHTML = `<button class="inapp-card" type="button">${who}<span class="inapp-txt"><b></b><span></span></span><small>сейчас</small></button>`;
+    el.querySelector('b').textContent = d.title; el.querySelector('.inapp-txt span').textContent = d.body || '';
+    el.classList.remove('out'); void el.offsetWidth; el.classList.add('in');
+    try { navigator.vibrate?.(12); } catch {}
+    const hide = () => { clearTimeout(banTimer); el.classList.remove('in'); el.classList.add('out'); };
+    clearTimeout(banTimer); banTimer = setTimeout(hide, 5000);
+    const card = el.querySelector('.inapp-card');
+    card.onclick = () => { hide(); if (d.url) route(new URL(d.url, location.origin).href); };
+    let y0 = null;
+    card.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; clearTimeout(banTimer); }, { passive: true });
+    card.addEventListener('touchmove', e => { if (y0 === null) return; const dy = Math.min(0, e.touches[0].clientY - y0); card.style.transform = `translateY(${dy}px)`; }, { passive: true });
+    card.addEventListener('touchend', e => { const dy = e.changedTouches[0].clientY - (y0 ?? 0); card.style.transform = ''; y0 = null; if (dy < -30) hide(); else banTimer = setTimeout(hide, 3000); });
+  }
+
   /* ================= 🍅 помидоры ================= */
   // Кинуть: помидор летит от кнопки вверх. Сервер не даст кинуть одному человеку чаще раза в день.
   async function throwTomato(uid, name, fromEl) {

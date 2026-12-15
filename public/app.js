@@ -555,8 +555,10 @@
   let draft = null, inflight = null, reqSeq = 0;
 
   function sheetMode(editing) {
-    $('#refine').hidden = editing; $('#deleteMeal').hidden = !editing;
-    $('#saveMeal').textContent = editing ? 'Сохранить' : 'Добавить в дневник';
+    $('#refine').hidden = editing; $('#refine').open = false; $('#deleteMeal').hidden = !editing;
+    $('#saveLbl').textContent = editing ? 'Сохранить' : 'Добавить';
+    $('#whenPick').hidden = true; $('#mealWhen').setAttribute('aria-expanded', 'false');
+    $('#addItemForm').hidden = true; $('#addItemBtn').hidden = false;
   }
   function showState(state) {
     $('#mealLoading').hidden = state !== 'loading';
@@ -617,7 +619,16 @@
     // без фото: вместо крутилки показываем, что именно сказал человек — видно, что считаем его слова
     $('#think').hidden = !!d.image; $('.scan').hidden = !d.image;
     if (!d.image) $('#thinkQuote').textContent = `«${(d.caption || '').slice(0, 160)}${(d.caption || '').length > 160 ? '…' : ''}»`;
-    showState('loading');
+    // пересчёт с уточнениями: результат остаётся на экране, поверх — мягкое «пересчитываю», без прыжка на экран загрузки
+    const rerun = d.items.length > 0 && !$('#mealResult').hidden;
+    if (rerun) { $('#mealResult').classList.add('busy'); $('#saveMeal').disabled = true; $('#refine').open = false; }
+    else {
+      showState('loading');
+      // полоса ожидания: быстро до ~60% за 8 с, дальше медленно — честно показывает, что работа идёт
+      const f = $('#loadFill'); f.style.transition = 'none'; f.style.width = '0%'; void f.offsetWidth;
+      f.style.transition = 'width 8s cubic-bezier(.2,.7,.3,1)'; f.style.width = '62%';
+      setTimeout(() => { if (my === reqSeq) { f.style.transition = 'width 30s linear'; f.style.width = '94%'; } }, 8000);
+    }
     try {
       let data;
       if (CFG.demo) {
@@ -634,17 +645,20 @@
       if (my !== reqSeq || d !== draft) return; // stale response
       if (!data.items || !data.items.length) throw new Error(d.image ? 'Не вижу еды на фото. Сфотографируйте тарелку сверху, целиком.' : 'Не нашёл еды в описании. Напишите блюда и примерное количество.');
       for (const it of data.items) it.ai_g = it.grams;   // исходная оценка ИИ: по ней видно, насколько человек её поправил
+      $('#mealResult').classList.remove('busy');
       Object.assign(d, { items: data.items, portion: 1, scale: 1, ai: JSON.parse(JSON.stringify(data.items)), question: data.question || '', options: data.options || [], model: data.model, confidence: data.confidence });
-      renderDraft(); showState('result'); $('#saveMeal').focus();
+      renderDraft(); showState('result'); if (rerun) toast('Пересчитано с уточнениями'); else $('#saveMeal').focus({ preventScroll: true });
     } catch (err) {
       if (my !== reqSeq || d !== draft) return;
       if (err.name === 'AbortError' && !timedOut) return;
+      if (rerun) { $('#mealResult').classList.remove('busy'); $('#saveMeal').disabled = !d.items.length; toast(timedOut ? 'Нейросеть не успела — оставили прежний расчёт' : err.message || 'Не получилось пересчитать'); return; }
       $('#mealErrorText').textContent = timedOut ? 'Нейросеть отвечает слишком долго. Попробуйте ещё раз или переснимите.'
         : navigator.onLine === false ? 'Нет интернета. Проверьте подключение.' : err.message;
       showState('error'); $('#retryBtn').focus();
     } finally { clearTimeout(timer); slow.clear(); if (inflight === ctrl) inflight = null; }
   }
   $('#cancelAnalyze').onclick = () => closeDialog(sheet);
+  $('#manualBtn').onclick = () => { const d = draft; closeDialog(sheet); openTextEntry('text', d?.image ? '' : d?.caption || ''); };
   $('#retryBtn').onclick = analyze;
   $('#retakeBtn').onclick = () => { const d = draft; closeDialog(sheet); if (d.image) openCamera(); else openTextEntry(d.source, d.caption); };
   $('#reanalyze').onclick = () => {
@@ -703,11 +717,13 @@
     const row = (lbl, chips, live) => `<div class="rc-row"><span class="rc-lbl">${lbl}${live ? '' : '<i title="Учтём при пересчёте">✦</i>'}</span><div class="rc-chips">${chips}</div></div>`;
     const chip = (attrs, text, on) => `<button type="button" ${attrs} aria-pressed="${!!on}" class="${on ? 'used' : ''}">${esc(text)}</button>`;
     const rows = [];
-    if (foods.length) rows.push(row('Порция', SCALE.map(([f, l]) => chip(`data-scale="${f}"`, l, Math.abs((draft.scale || 1) - f) < 0.01)).join(''), true));
+    if (foods.length) rows.push(row('Размер', SCALE.map(([f, l]) => chip(`data-scale="${f}"`, l, Math.abs((draft.scale || 1) - f) < 0.01)).join(''), true));
     if (oily.length) { const all = oily.every(i => i.fat === oily[0].fat) ? oily[0].fat : ''; rows.push(row('Масло', FAT_OPTS.map(([v, l]) => chip(`data-fatall="${v}"`, l, all === v)).join(''), true)); }
     if (drinks.length) { const g = drinks.length === 1 ? Math.round(drinks[0].grams) : 0; rows.push(row('Напиток', DRINK_ML.map(ml => chip(`data-ml="${ml}"`, `${ml} мл`, g === ml)).join(''), true)); }
     if (bread.length || sauce.length) rows.push(row('Убрать', (bread.length ? chip('data-drop="bread"', 'без хлеба') : '') + (sauce.length ? chip('data-drop="sauce"', 'без соуса') : ''), true));
+    const nLive = rows.length;
     for (const h of HINTS) if (rows.length < 6 && (h.id === 'where' ? rows.length < 5 : h.test(names))) rows.push(row(h.lbl, h.opts.map(o => chip(`data-hint="${h.id}" data-o="${esc(o)}"`, o, draft.hints?.[h.id] === o)).join(''), false));
+    if (rows.length > nLive) rows.splice(nLive, 0, '<p class="rc-note"><i>✦</i> Это учтём при пересчёте — нажмите «Пересчитать»</p>');
     box.innerHTML = rows.join('');
     box.querySelectorAll('[data-scale]').forEach(b => b.onclick = () => scaleAll(+b.dataset.scale));
     box.querySelectorAll('[data-fatall]').forEach(b => b.onclick = () => { oily.forEach(i => i.fat = b.dataset.fatall); renderDraft(); });
@@ -721,6 +737,8 @@
     // кнопка — только когда уточнения ещё не отправлены нейросети
     const pending = $('#caption').value.trim() !== String(draft.caption || '').trim() ? Object.values(draft.hints || {}).filter(Boolean).length : 0;
     $('#refineApply').hidden = !pending;
+    const picked = [...box.querySelectorAll('[aria-pressed="true"]')].map(b => b.textContent).filter(t => t !== 'как есть');
+    $('#refineSum').textContent = picked.length ? picked.join(', ') : 'размер, масло, как приготовлено';
     if (pending) $('#refineApply').textContent = `Пересчитать с уточнениями (${pending})`;
   }
   $('#refineApply').onclick = () => $('#reanalyze').click();
@@ -734,8 +752,7 @@
 
   function renderDraft() {
     $('#mealName').textContent = draft.editing && draft.name ? draft.name : titleOf(draft.items);
-    const conf = { low: 'низкая', medium: 'средняя', high: 'высокая' }[draft.confidence] || '';
-    $('#mealMeta').textContent = [draft.model, conf && `уверенность ${conf}`].filter(Boolean).join(' · ');
+    renderWhen();
     $('#confNote').hidden = !(draft.confidence === 'low' && !draft.editing);
     renderPortion();
     renderTotals();
@@ -757,28 +774,45 @@
     const ul = $('#items'); ul.innerHTML = '';
     draft.items.forEach((it, idx) => {
       const li = document.createElement('li'); li.className = 'item'; li.style.setProperty('--k', idx);
-      const fatBtn = it.fat === 'included' ? '<span>жир в составе</span>'
-        : `<button class="fat-tag" data-fat>${FAT_LABEL[it.fat]}</button>`;
-      li.innerHTML = `<div><p class="item-name"></p><p class="item-sub"><span class="ikcal"></span>${fatBtn}</p></div>
-        <div class="stepper"><button data-d="-1" aria-label="Меньше на 10 грамм"><svg><use href="#i-minus"/></svg></button>
-        <input inputmode="decimal" enterkeyhint="done" aria-label="Граммы"><button data-d="1" aria-label="Больше на 10 грамм"><svg><use href="#i-plus"/></svg></button></div>
-        <button class="item-del" data-del>Убрать</button>`;
+      const fatBtn = it.fat === 'included' || it.role === 'drink' || it.role === 'sauce' ? ''
+        : `<button class="fat-tag" data-fat type="button"></button>`;
+      li.innerHTML = `<div class="item-main"><p class="item-name"></p><p class="item-sub"><span class="ikcal"></span>${fatBtn}</p></div>
+        <button class="item-x" data-del type="button"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+        <div class="stepper"><button data-d="-1" type="button" aria-label="Меньше"><svg><use href="#i-minus"/></svg></button>
+        <label class="g-field"><input inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" aria-label="Граммы"><span>${it.role === 'drink' ? 'мл' : 'г'}</span></label>
+        <button data-d="1" type="button" aria-label="Больше"><svg><use href="#i-plus"/></svg></button></div>`;
       li.querySelector('.item-name').textContent = it.name;
+      li.querySelector('[data-del]').setAttribute('aria-label', `Убрать: ${it.name}`);
       const input = li.querySelector('input'), fb = li.querySelector('[data-fat]');
       const upd = g => {
-        it.grams = Math.max(0, Math.min(2000, g)); input.value = r0(it.grams); it.g0 = it.grams / (draft.portion || 1);
-        li.querySelector('.ikcal').textContent = `${r0(itemTotals(it).kcal)} ккал`;
+        it.grams = Math.max(0, Math.min(2000, Math.round(g))); input.value = r0(it.grams); it.g0 = it.grams / (draft.portion || 1);
+        const t = itemTotals(it);
+        li.querySelector('.ikcal').textContent = `${r0(t.kcal)} ккал · Б ${r0(t.p)}`;
         if (fb) { fb.textContent = FAT_LABEL[it.fat]; fb.setAttribute('aria-label', `Масло: ${FAT_LABEL[it.fat]}. Нажмите, чтобы изменить`); }
         renderTotals();
       };
       upd(it.grams);
-      li.querySelectorAll('[data-d]').forEach(b => b.onclick = () => upd(it.grams + (it.grams < 50 ? 5 : 10) * +b.dataset.d));
+      // шаг зависит от веса: мелочь — по 5 г, обычная порция — по 10, большая — по 25; удержание — повтор с ускорением
+      const stepOf = g => g < 50 ? 5 : g < 300 ? 10 : 25;
+      li.querySelectorAll('[data-d]').forEach(b => {
+        let rep = 0, n = 0;
+        const once = () => upd(it.grams + stepOf(it.grams) * +b.dataset.d);
+        const stop = () => { clearTimeout(rep); rep = 0; };
+        b.addEventListener('pointerdown', () => { n = 0; const loop = () => { once(); n++; rep = setTimeout(loop, n < 4 ? 260 : 90); }; rep = setTimeout(() => { b.dataset.held = '1'; loop(); }, 380); });
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+        b.addEventListener('click', () => { if (b.dataset.held) { delete b.dataset.held; return; } once(); });
+      });
       input.addEventListener('change', () => upd(parseFloat(input.value.replace(',', '.')) || 0));
       input.addEventListener('focus', () => input.select());
-      fb?.addEventListener('click', () => { it.fat = FAT_NEXT[it.fat]; upd(it.grams); });
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+      fb?.addEventListener('click', () => { it.fat = FAT_NEXT[it.fat]; upd(it.grams); renderChips(); });
       li.querySelector('[data-del]').onclick = () => {
-        const [removed] = draft.items.splice(idx, 1); renderDraft();
-        toast(`Убрано: ${removed.name}`, 'Вернуть', () => { draft.items.splice(idx, 0, removed); renderDraft(); });
+        li.classList.add('leaving');
+        setTimeout(() => {
+          const i = draft.items.indexOf(it); if (i < 0) return;
+          const [removed] = draft.items.splice(i, 1); renderDraft();
+          toast(`Убрано: ${removed.name}`, 'Вернуть', () => { draft.items.splice(i, 0, removed); renderDraft(); });
+        }, 180);
       };
       ul.appendChild(li);
     });
@@ -796,7 +830,51 @@
   function renderTotals() {
     const t = mealTotals(draft.items);
     tween($('#tKcal'), t.kcal); tween($('#tP'), t.p); tween($('#tF'), t.f); tween($('#tC'), t.c);
+    // полоска БЖУ: доля калорий от белков, жиров и углеводов
+    const kp = t.p * 4, kf = t.f * 9, kc = t.c * 4, all = kp + kf + kc || 1, bar = $('#macBar');
+    if (bar) { bar.children[0].style.flexGrow = kp / all; bar.children[1].style.flexGrow = kf / all; bar.children[2].style.flexGrow = kc / all; }
+    $('#saveKcal').textContent = draft.items.length ? `${r0(t.kcal)} ккал` : '';
   }
+
+  /* когда съели: приём пищи и время — по умолчанию сейчас; можно поправить в один тап */
+  const MEAL_TYPES = ['Завтрак', 'Обед', 'Ужин', 'Перекус'];
+  function renderWhen() {
+    const t = draft.time ? new Date(draft.time) : new Date(), type = draft.type || mealType(t);
+    $('#mealWhenTxt').textContent = `${type} · ${pad(t.getHours())}:${pad(t.getMinutes())}${draft.day && draft.day !== today() ? ` · ${new Date(draft.day + 'T12:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}` : ''}`;
+    $('#whenType').innerHTML = MEAL_TYPES.map(x => `<button role="radio" type="button" aria-checked="${x === type}" data-type="${x}">${x}</button>`).join('');
+    $('#whenTime').value = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
+    $('#whenType').querySelectorAll('[data-type]').forEach(b => b.onclick = () => { draft.type = b.dataset.type; renderWhen(); });
+  }
+  $('#mealWhen').onclick = () => { const open = $('#whenPick').hidden; $('#whenPick').hidden = !open; $('#mealWhen').setAttribute('aria-expanded', String(open)); };
+  $('#whenTime').addEventListener('change', () => {
+    const [h, m] = $('#whenTime').value.split(':').map(Number); if (!(h >= 0)) return;
+    const base = new Date(`${draft.day || today()}T12:00`); base.setHours(h, m, 0, 0);
+    draft.time = base.getTime(); renderWhen();
+  });
+
+  /* «Добавить продукт»: нейросеть пропустила хлеб или соус — дописываем словами, считается только добавленное */
+  $('#addItemBtn').onclick = () => { $('#addItemBtn').hidden = true; $('#addItemForm').hidden = false; $('#addItemInput').value = ''; $('#addItemInput').focus(); };
+  $('#addItemForm').onsubmit = async e => {
+    e.preventDefault();
+    const text = $('#addItemInput').value.trim(), d = draft; if (text.length < 2) { $('#addItemInput').focus(); return; }
+    const go = $('#addItemGo'); go.disabled = true; go.textContent = 'Считаю…';
+    try {
+      let items;
+      if (CFG.demo) items = [{ name: capFirst(text), role: 'food', fat: 'included', grams: 50, kcal_100: 250, p_100: 8, f_100: 5, c_100: 40 }];
+      else {
+        const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ caption: text, model: db.settings.model, history: portionHistory() }) });
+        const data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || 'Не получилось посчитать');
+        items = data.items || [];
+      }
+      if (d !== draft) return;
+      if (!items.length) throw new Error('Не понял, что добавить. Напишите, например: «хлеб 2 куска»');
+      for (const it of items) { it.ai_g = it.grams; it.g0 = it.grams / (d.portion || 1); }
+      d.items.push(...items); renderDraft();
+      $('#addItemForm').hidden = true; $('#addItemBtn').hidden = false;
+      toast(`Добавлено: ${items.map(i => i.name).join(', ')}`);
+    } catch (err) { toast(err.message); }
+    finally { go.disabled = false; go.textContent = 'Добавить'; }
+  };
   /* «Сколько съели»: не доел — выбираешь долю, граммы всех продуктов пересчитываются от полной порции */
   function renderPortion() {
     const box = $('#portion'); if (!box) return;
@@ -815,14 +893,14 @@
   function commitDraft(quiet) {
     if (draft.editing) {
       const m = day(draft.day).meals.find(x => x.id === draft.id);
-      if (m) { m.items = draft.items.map(i => ({ ...i })); m.portion = draft.portion || 1; m.upd = Date.now(); }
+      if (m) { m.items = draft.items.map(i => ({ ...i })); m.portion = draft.portion || 1; m.upd = Date.now(); if (draft.type) m.type = draft.type; if (draft.time) m.time = draft.time; }
       const ok = save(); closeDialog(sheet); render();
       if (!quiet) toast(ok ? 'Сохранено' : STORAGE_FULL, null, null, ok ? 2200 : 6000);
       return ok ? { meal: m, isNew: false } : null;
     }
     const now = new Date(), target = draft.day;
-    const time = target === today() ? now : new Date(`${target}T${pad(now.getHours())}:${pad(now.getMinutes())}:00`);
-    const meal = { id: Math.random().toString(36).slice(2), time: time.getTime(), type: mealType(time), name: titleOf(draft.items),
+    const time = draft.time ? new Date(draft.time) : target === today() ? now : new Date(`${target}T${pad(now.getHours())}:${pad(now.getMinutes())}:00`);
+    const meal = { id: Math.random().toString(36).slice(2), time: time.getTime(), type: draft.type || mealType(time), name: titleOf(draft.items),
       thumb: draft.thumb, items: draft.items.map(i => ({ ...i })), model: draft.model || '', portion: draft.portion || 1 };
     day(target).meals.push(meal); freshMeal = meal.id;
     if (draft.image) photos.put(meal.id, draft.image);
@@ -839,7 +917,7 @@
 
   function openMeal(m) {
     abortAnalysis();
-    draft = { id: m.id, name: m.name, thumb: m.thumb, items: m.items.map(i => ({ ...i })), editing: true, day: selected, model: m.model, question: '', options: [], portion: m.portion || 1 };
+    draft = { id: m.id, name: m.name, thumb: m.thumb, items: m.items.map(i => ({ ...i })), editing: true, day: selected, model: m.model, question: '', options: [], portion: m.portion || 1, type: m.type, time: m.time };
     if (m.thumb) $('#mealPhoto').src = m.thumb; else $('#mealPhoto').removeAttribute('src');
     sheetMode(true); renderDraft(); showState('result'); openDialog(sheet, '#saveMeal');
   }

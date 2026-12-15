@@ -355,8 +355,9 @@
           <div class="scan" aria-hidden="true"></div>
           <div class="think" id="think" hidden><span class="think-ico" aria-hidden="true"><svg><use href="#i-mic"/></svg></span><p class="think-quote" id="thinkQuote"></p><span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
           <p class="h2">Считаю…</p>
-          <p class="sub" id="loadingHint">Определяю продукты и вес. Обычно 5–15 секунд.</p>
-          <button class="btn btn-ghost btn-sm" id="cancelAnalyze">Отменить</button>
+          <p class="sub" id="loadingHint" role="status" aria-live="polite">Определяю продукты и вес. Обычно 5–15 секунд.</p>
+          <div class="load-bar" aria-hidden="true"><i id="loadFill"></i></div>
+          <button class="btn btn-ghost btn-block" id="cancelAnalyze">Отменить</button>
         </div>
 
         <div class="error" id="mealError" hidden>
@@ -366,47 +367,68 @@
             <button class="btn btn-ghost" id="retryBtn"><svg><use href="#i-refresh"/></svg>Ещё раз</button>
             <button class="btn btn-ghost" id="retakeBtn"><svg><use href="#i-camera"/></svg>Переснять</button>
           </div>
+          <button class="btn btn-ghost btn-block" id="manualBtn"><svg><use href="#i-pen"/></svg>Записать словами</button>
         </div>
 
         <div id="mealResult" hidden>
-          <p class="eyebrow" id="mealMeta"></p>
-          <h2 class="meal-name" id="mealName"></h2>
-          <div class="totals">
-            <div class="total total-kcal"><b id="tKcal">0</b><span>ккал</span></div>
-            <div class="total"><i style="--c: var(--color-protein)"></i><b id="tP">0</b><span>белки</span></div>
-            <div class="total"><i style="--c: var(--color-fat)"></i><b id="tF">0</b><span>жиры</span></div>
-            <div class="total"><i style="--c: var(--color-carb)"></i><b id="tC">0</b><span>углев.</span></div>
+          <div class="mr-head">
+            <h2 class="meal-name" id="mealName"></h2>
+            <button class="when-chip" id="mealWhen" type="button" aria-haspopup="true" aria-expanded="false"><span id="mealWhenTxt">Обед · 14:30</span><svg aria-hidden="true"><use href="#i-chev"/></svg></button>
+          </div>
+          <div class="when-pick" id="whenPick" hidden>
+            <div class="seg seg-wrap" id="whenType" role="radiogroup" aria-label="Приём пищи"></div>
+            <label class="when-time"><span>Время</span><input class="input" type="time" id="whenTime"></label>
+          </div>
+          <p class="eyebrow" id="mealMeta" hidden></p>
+
+          <div class="hero" aria-live="polite">
+            <div class="hero-kcal"><b id="tKcal">0</b><span>ккал</span></div>
+            <div class="hero-mac">
+              <div class="mac-bar" id="macBar" aria-hidden="true"><i class="mb-p"></i><i class="mb-f"></i><i class="mb-c"></i></div>
+              <p class="mac-line"><span><i style="--c: var(--color-protein)"></i>Б <b id="tP">0</b></span><span><i style="--c: var(--color-fat)"></i>Ж <b id="tF">0</b></span><span><i style="--c: var(--color-carb)"></i>У <b id="tC">0</b></span></p>
+            </div>
           </div>
 
           <div class="question" id="question" hidden>
             <p class="q-text" id="qText"></p>
             <div class="chips" id="qOptions"></div>
           </div>
-          <div class="refine" id="refine">
-            <label class="refine-lbl" for="caption"><svg aria-hidden="true"><use href="#i-spark"/></svg>Подсказать нейросети</label>
-            <div class="refine-box">
-              <input class="refine-input" id="caption" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="2 котлеты, гречка 200 г, без масла">
-              <button class="refine-mic" id="captionMic" type="button" aria-label="Надиктовать"><svg><use href="#i-mic"/></svg></button>
-              <button class="refine-go" id="reanalyze" type="button" aria-label="Пересчитать с подсказкой"><svg><use href="#i-refresh"/></svg></button>
-            </div>
-            <div class="refine-chips" id="refineChips" role="group" aria-label="Быстрые уточнения"></div>
-            <button type="button" class="btn btn-primary btn-sm refine-apply" id="refineApply" hidden></button>
+
+          <div class="items-head"><h3 class="h3">Что на тарелке</h3><span class="sub" id="itemsHint">граммы — нажмите на число</span></div>
+          <ul class="items" id="items"></ul>
+          <div class="add-item" id="addItem">
+            <button class="add-item-btn" id="addItemBtn" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>Добавить продукт</button>
+            <form class="add-item-form" id="addItemForm" hidden>
+              <input class="input" id="addItemInput" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="Например: хлеб 2 куска, соус 20 г" aria-label="Что добавить">
+              <button class="btn btn-primary btn-sm" id="addItemGo" type="submit">Добавить</button>
+            </form>
           </div>
+
           <div class="portion" role="radiogroup" aria-labelledby="portionLbl">
-            <span class="field-label" id="portionLbl">Сколько съели</span>
+            <span class="field-label" id="portionLbl">Съели</span>
             <div class="seg portion-seg" id="portion"></div>
           </div>
 
-          <ul class="items" id="items"></ul>
+          <details class="refine" id="refine">
+            <summary><span class="refine-ico" aria-hidden="true"><svg><use href="#i-spark"/></svg></span><span><b>Уточнить</b><small id="refineSum">порция, масло, как приготовлено</small></span><svg class="refine-chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+            <div class="refine-chips" id="refineChips" role="group" aria-label="Быстрые уточнения"></div>
+            <label class="refine-lbl" for="caption">Или напишите своими словами</label>
+            <div class="refine-box">
+              <input class="refine-input" id="caption" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="2 котлеты, гречка 200 г, без масла">
+              <button class="refine-mic" id="captionMic" type="button" aria-label="Надиктовать"><svg><use href="#i-mic"/></svg></button>
+            </div>
+            <button type="button" class="btn btn-primary refine-apply" id="refineApply" hidden></button>
+            <button class="refine-go" id="reanalyze" type="button" hidden aria-hidden="true" tabindex="-1"></button>
+          </details>
 
-          <p class="conf-note" id="confNote" hidden><svg aria-hidden="true"><use href="#i-alert"/></svg>Нейросеть не уверена в составе — проверьте граммы</p>
+          <p class="conf-note" id="confNote" hidden><svg aria-hidden="true"><use href="#i-alert"/></svg>Нейросеть не уверена — проверьте граммы</p>
           <button class="report-link" id="reportMeal" type="button"><svg aria-hidden="true"><use href="#i-alert"/></svg>Посчитано неточно? Сообщить</button>
         </div>
       </div>
       <footer class="sheet-foot" id="mealFoot" hidden>
         <button class="btn btn-icon btn-ghost" id="deleteMeal" aria-label="Удалить приём пищи" hidden><svg><use href="#i-trash"/></svg></button>
-        <button class="btn btn-share" id="shareMeal" aria-label="Поделиться: другу или в профиль"><svg aria-hidden="true"><use href="#i-share"/></svg><span>Поделиться</span></button>
-        <button class="btn btn-primary" id="saveMeal">Добавить в дневник</button>
+        <button class="btn btn-icon btn-ghost" id="shareMeal" aria-label="Поделиться: другу или в профиль"><svg aria-hidden="true"><use href="#i-share"/></svg></button>
+        <button class="btn btn-primary btn-save" id="saveMeal"><span id="saveLbl">Добавить в дневник</span><b id="saveKcal"></b></button>
       </footer>
     </section>
   </div>

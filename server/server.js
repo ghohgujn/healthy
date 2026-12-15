@@ -245,6 +245,8 @@ const PUSH_HOSTS = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|googleapis\.com
 const chatOpen = new Map();
 setInterval(() => { const t = now(); for (const [k, v] of chatOpen) if (t - v > 60_000) chatOpen.delete(k); }, 60_000).unref();
 const sessOf = req => { const t = cookieToken(req); return t ? sha(t) : ''; };
+// кто прислал: имя и фото — для пуша (иконка уведомления) и для всплывашки внутри приложения
+const fromOf = u => u ? { icon: u.avatar ? `/media/${u.avatar}` : '', from: { id: u.id, name: u.name, avatar: u.avatar ? `/media/${u.avatar}` : '' } } : {};
 function notify(userId, data, skipIfChat) {
   const t = now(), openOn = sess => t - (chatOpen.get(`${userId}:${skipIfChat}:${sess}`) || 0) < 6000;
   const anyOpen = () => [...chatOpen].some(([k, v]) => k.startsWith(`${userId}:${skipIfChat}:`) && t - v < 6000);
@@ -889,7 +891,7 @@ async function api(req, res, url) {
     if (q('SELECT 1 FROM tomatoes WHERE sender = ? AND recipient = ? AND day = ?').get(me.id, to.id, day)) throw fail(429, `Вы уже кидали помидор в ${to.name} сегодня`);
     rate('tomato:' + me.id, 15, 864e5);
     q('INSERT INTO tomatoes (sender, recipient, day, created) VALUES (?, ?, ?, ?)').run(me.id, to.id, day, now());
-    notify(to.id, { title: `🍅 ${me.name} кинул(а) в вас помидор!`, body: 'Пора записать еду и БЖУ — откройте дневник.', url: '/?tab=today', tag: 'tomato' });
+    notify(to.id, { ...fromOf(me), kind: 'tomato', title: `🍅 ${me.name} кинул(а) в вас помидор!`, body: 'Пора записать еду и БЖУ — откройте дневник.', url: '/?tab=today', tag: 'tomato' });
     return send(res, 200, { ok: true });
   }
   // Доска почёта за месяц: по дням в норме калорий (дисциплина) или по % пути к весу-цели (результат).
@@ -1004,7 +1006,7 @@ async function api(req, res, url) {
     if (M === 'POST') {
       if (!areFriends(me.id, other)) throw fail(403, 'Тренером можно назначить только друга');
       const r = q('INSERT OR IGNORE INTO coaches (client_id, coach_id, created) VALUES (?, ?, ?)').run(me.id, other, now());
-      if (r.changes) notify(other, { title: 'Вы теперь тренер', body: `${me.name} открыл(а) вам свой дневник: еда, вода, активность и вес`, url: `/?user=${me.id}`, tag: `coach-${me.id}` });
+      if (r.changes) notify(other, { ...fromOf(me), title: 'Вы теперь тренер', body: `${me.name} открыл(а) вам свой дневник: еда, вода, активность и вес`, url: `/?user=${me.id}`, tag: `coach-${me.id}` });
     } else q('DELETE FROM coaches WHERE client_id = ? AND coach_id = ?').run(me.id, other);
     return send(res, 200, { coach: M === 'POST' });
   }
@@ -1204,8 +1206,8 @@ async function api(req, res, url) {
       }
       const r = q('INSERT INTO comments (post_id, user_id, body, created, parent_id, reply_to, kind, media, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(post.id, me.id, body, now(), parent, replyTo, kind, cm ? cm.id : null, cmeta);
       const ptxt = kind === 'voice' ? '🎤 Голосовой комментарий' : kind === 'video' ? '📹 Кружок' : body.slice(0, 120);
-      if (replyTo && replyTo !== me.id) notify(replyTo, { title: `${me.name} ответил(а) вам`, body: ptxt, url: `/?post=${post.id}`, tag: `post-${post.id}` });
-      if (post.user_id !== me.id && post.user_id !== replyTo) notify(post.user_id, { title: `${me.name} прокомментировал(а)`, body: ptxt, url: `/?post=${post.id}`, tag: `post-${post.id}` });
+      if (replyTo && replyTo !== me.id) notify(replyTo, { ...fromOf(me), title: `${me.name} ответил(а) вам`, body: ptxt, url: `/?post=${post.id}`, tag: `post-${post.id}` });
+      if (post.user_id !== me.id && post.user_id !== replyTo) notify(post.user_id, { ...fromOf(me), title: `${me.name} прокомментировал(а)`, body: ptxt, url: `/?post=${post.id}`, tag: `post-${post.id}` });
       return send(res, 200, { comment: shapeComment(q('SELECT * FROM comments WHERE id = ?').get(r.lastInsertRowid), me.id) });
     }
   }
@@ -1252,11 +1254,11 @@ async function api(req, res, url) {
       rate('friend:' + me.id, 60, 3_600_000);
       if (st === 'none') {
         q('INSERT INTO friends (a, b, status, created) VALUES (?, ?, ?, ?)').run(a, b, `pending:${me.id}`, now());
-        notify(other, { title: 'Заявка в друзья', body: `${me.name} (@${me.username}) хочет добавить вас в друзья`, url: '/?tab=chats', tag: `friend-${me.id}` });
+        notify(other, { ...fromOf(me), title: 'Заявка в друзья', body: `${me.name} (@${me.username}) хочет добавить вас в друзья`, url: '/?tab=chats', tag: `friend-${me.id}` });
       } else if (st === 'incoming') {
         q(`UPDATE friends SET status = 'accepted' WHERE a = ? AND b = ?`).run(a, b);
         q('DELETE FROM unfriended WHERE (who = ? AND whom = ?) OR (who = ? AND whom = ?)').run(me.id, other, other, me.id);   // помирились сами
-        notify(other, { title: 'Новый друг', body: `${me.name} принял(а) вашу заявку`, url: `/?user=${me.id}`, tag: `friend-${me.id}` });
+        notify(other, { ...fromOf(me), title: 'Новый друг', body: `${me.name} принял(а) вашу заявку`, url: `/?user=${me.id}`, tag: `friend-${me.id}` });
       }
       return send(res, 200, { state: friendState(me.id, other) });
     }
@@ -1332,7 +1334,7 @@ async function api(req, res, url) {
       const r = q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .run(me.id, other, kind, body, media, meta, now(), replyTo);
       dropFlame(me.id, other);
-      notify(other, { title: me.name, body: msgText(kind, body, meta && JSON.parse(meta)), url: `/?chat=${me.id}`, tag: `chat-${me.id}` }, me.id);
+      notify(other, { ...fromOf(me), kind: 'chat', title: me.name, body: msgText(kind, body, meta && JSON.parse(meta)), url: `/?chat=${me.id}`, tag: `chat-${me.id}` }, me.id);
       return send(res, 200, { message: shapeMsg(q('SELECT * FROM messages WHERE id = ?').get(r.lastInsertRowid)) });
     }
   }
@@ -1509,7 +1511,7 @@ function coachEvening(u, date, weekly) {
 }
 function coachSay(uid, text) {
   q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(BOT_ID, uid, 'text', text, null, null, now(), null);
-  notify(uid, { title: 'Помощник по питанию', body: text.split('\n').slice(0, 2).join(' · ').slice(0, 140), url: `/?chat=${BOT_ID}`, tag: 'coach' });
+  notify(uid, { from: { id: BOT_ID, name: 'Помощник по питанию', bot: true }, title: 'Помощник по питанию', body: text.split('\n').slice(0, 2).join(' · ').slice(0, 140), url: `/?chat=${BOT_ID}`, tag: 'coach' });
 }
 // Итоги месяца для доски почёта — пересчитываем при каждой синхронизации дневника (текущий и прошлый месяц).
 // «В норме» — день, где записано хотя бы 2 приёма пищи и калории в пределах ±10% от цели с учётом активности.
