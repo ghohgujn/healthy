@@ -105,7 +105,7 @@
       <button class="setup-banner" id="setupBanner" hidden><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес — 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
 
       <button class="card goal-card" id="goalCard" aria-describedby="gcStep">
-        <span class="gc-top"><span class="gc-emoji" aria-hidden="true">🎯</span><span class="gc-text"><b id="gcTitle"></b><small id="gcSub"></small></span></span>
+        <span class="gc-top"><span class="gc-emoji" aria-hidden="true">🎯</span><span class="gc-text"><b id="gcTitle"></b><small id="gcSub"></small></span><span class="gc-weigh" id="gcWeigh" role="button" tabindex="0" aria-label="Записать вес">⚖️<small>Вес</small></span></span>
         <span class="gc-bar" id="gcBar" hidden><i id="gcFill"></i></span>
         <span class="gc-step"><small id="gcLevel"></small><b id="gcStep"></b><span class="gc-dots" id="gcDots" aria-hidden="true"></span></span>
       </button>
@@ -144,6 +144,8 @@
         <div class="glasses" id="glasses" role="group" aria-label="Стаканы воды"></div>
         <div class="water-bar" aria-hidden="true"><span id="waterBarFill"></span></div>
       </section>
+
+      <section class="card adv" id="advToday" aria-live="polite"></section>
 
       <section class="meals" aria-labelledby="mealsTitle">
         <div class="meals-head"><h2 id="mealsTitle" class="h2 meals-title">Приёмы пищи</h2>
@@ -233,19 +235,25 @@
       </div>
       <div id="profPosts" class="prof-posts" hidden></div>
       <div id="profProgress" class="prof-progress" hidden>
-        <div class="seg st-period" id="stPeriod" role="radiogroup" aria-label="Период"><button role="radio" data-days="7" aria-checked="true">7 дней</button><button role="radio" data-days="30" aria-checked="false">30 дней</button></div>
+        <div class="seg st-period" id="stPeriod" role="radiogroup" aria-label="Период"><button role="radio" data-days="7" aria-checked="true">7 дней</button><button role="radio" data-days="30" aria-checked="false">30 дней</button><button role="radio" data-days="90" aria-checked="false">90 дней</button></div>
         <div class="st-insight" id="stInsight"></div>
+        <section class="card prof-card adv" id="advMonth" aria-live="polite"></section>
         <div class="card prof-card st-weight">
           <div class="row-between"><div><h2 class="h2">Вес</h2><p class="sub" id="wNow"></p></div>
             <div class="weigh"><button class="round-btn" id="weighMinus" aria-label="Меньше на 0,1 кг"><svg><use href="#i-minus"/></svg></button><input class="input" id="weighInput" type="number" inputmode="decimal" step="0.1" min="30" max="300" placeholder="кг" aria-label="Вес сегодня"><button class="round-btn" id="weighPlus" aria-label="Больше на 0,1 кг"><svg><use href="#i-plus"/></svg></button></div></div>
           <div class="w-goalbar" id="wGoal" hidden></div>
           <button class="btn btn-primary st-weigh-btn" id="weighBtn">Записать вес за сегодня</button>
+          <div class="seg w-range" id="wRange" role="radiogroup" aria-label="Период графика веса"><button role="radio" data-wr="30" aria-checked="false">Месяц</button><button role="radio" data-wr="90" aria-checked="true">3 месяца</button><button role="radio" data-wr="0" aria-checked="false">Всё время</button></div>
           <div class="wchart" id="wChart"></div>
+          <p class="bars-detail" id="wDetail" aria-live="polite"></p>
+          <details class="w-list"><summary>Все взвешивания</summary><ul id="wList"></ul></details>
         </div>
         <div class="st-grid" id="stGrid"></div>
         <div class="card prof-card">
           <div class="row-between"><h2 class="h2" id="barsTitle">Калории по дням</h2><span class="sub st-legend"><i></i>норма</span></div>
+          <div class="seg bars-metric" id="barsMetric" role="radiogroup" aria-label="Показатель"><button role="radio" data-m="kcal" aria-checked="true">Калории</button><button role="radio" data-m="p" aria-checked="false">Белок</button><button role="radio" data-m="water" aria-checked="false">Вода</button></div>
           <div class="bars" id="weekBars"></div>
+          <p class="bars-detail" id="barsDetail" aria-live="polite">Нажмите на столбик — покажем день</p>
         </div>
       </div>
 
@@ -445,6 +453,18 @@
           <label class="field"><span class="field-label">Вес-цель, кг</span><input class="input" type="number" inputmode="decimal" id="gsTarget" min="30" max="300" step="0.1"></label>
         </div>
         <button class="btn btn-primary btn-block" id="gsSave">Сохранить цель</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="sheet-wrap" id="weighSheet" hidden>
+    <div class="scrim" data-close></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="weighTitle">
+      <div class="sheet-head"><h2 class="h2" id="weighTitle">Вес сегодня</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body">
+        <p class="sub" id="wsHint">Утром, натощак, после туалета — так цифры честнее.</p>
+        <div class="weigh weigh-big"><button class="round-btn" id="wsMinus" aria-label="Меньше на 0,1 кг"><svg><use href="#i-minus"/></svg></button><input class="input" id="wsInput" type="number" inputmode="decimal" step="0.1" min="30" max="300" aria-label="Вес, кг"><span class="ws-kg">кг</span><button class="round-btn" id="wsPlus" aria-label="Больше на 0,1 кг"><svg><use href="#i-plus"/></svg></button></div>
+        <button class="btn btn-primary btn-block" id="wsSave">Записать</button>
       </div>
     </section>
   </div>
@@ -727,5 +747,6 @@
   <script src="/onboarding.js"></script>
   <script src="/posts.js"></script>
   <script src="/reports.js"></script>
+  <script src="/advisor.js"></script>
 </body>
 </html>

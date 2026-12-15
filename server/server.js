@@ -388,6 +388,7 @@ const MODELS = {
   gemini:  { id: 'google/gemini-3.5-flash',     label: 'Gemini 3.5 Flash' },
 };
 const PROMPT = await readFile(fileURLToPath(new URL('./prompt.txt', import.meta.url)), 'utf8');
+const PROMPT_ADVICE = await readFile(fileURLToPath(new URL('./prompt-advice.txt', import.meta.url)), 'utf8');   // ИИ-советник: сегодня / месяц
 const PROMPT_TEXT = await readFile(fileURLToPath(new URL('./prompt-text.txt', import.meta.url)), 'utf8');   // еда словами или голосом — без фото
 // Без зависимостей. Устойчивый разбор ответа модели + нормализация.
 const ALCO = /пив|вин[оаеу]|водк|коньяк|виски|бренди|ром\b|джин|текил|ликёр|ликер|шампан|игрист|просекко|сидр|настойк|глинтвейн|сангри|мохито|мартини|вермут|саке|beer|wine|vodka|whisk|cognac|brandy|\brum\b|\bgin\b|tequila|liqueur|cider|champagne|prosecco/i;
@@ -534,6 +535,39 @@ function aiBody(model, caption, image, withReasoning, ctx = '') {
   if (oai && AI_JSON) b.response_format = { type: 'json_object' };
   if (withReasoning && REASONING !== 'off' && AI_THINKS(model.id)) b.reasoning_effort = image ? REASONING : (process.env.AI_REASONING_TEXT || REASONING);
   return JSON.stringify(b);
+}
+// ИИ-советник. Цифры дня/месяца считает телефон (у него весь дневник), сервер только чистит их и спрашивает модель.
+// Отвечает основная модель, при сбое — запасная. Ответ проверяем и обрезаем: никакой разметки, только короткие строки.
+const ADVICE_DAILY = Number(process.env.ADVICE_DAILY || 12);
+async function advice(me, body) {
+  if (!KEY) throw fail(500, 'Сервер не настроен: нет ключа нейросети');
+  const scope = body.scope === 'month' ? 'month' : 'today';
+  rate('adv:' + me.id, ADVICE_DAILY, 864e5);
+  const facts = JSON.stringify(body.facts ?? {}).replace(/[<>]/g, ' ');
+  if (facts.length > 24_000) throw fail(413, 'Слишком много данных');
+  const d = new Date().toISOString().slice(0, 10); if (d !== aiDay) { aiDay = d; aiCount = 0; aiAnon = 0; }
+  if (aiCount >= AI_DAILY) throw fail(503, 'Сегодня лимит нейросети исчерпан. Попробуйте завтра.');
+  aiCount++;
+  const ask = async model => {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 35_000);
+    try {
+      const b = { model: model.id, max_completion_tokens: AI_MAX_TOKENS, messages: [{ role: 'system', content: PROMPT_ADVICE }, { role: 'user', content: `<scope>${scope}</scope>\n<facts>${facts}</facts>` }] };
+      if (REASONING !== 'off' && AI_THINKS(model.id)) b.reasoning_effort = 'low';
+      const r = await callAI(JSON.stringify(b), ctl.signal);
+      if (!r.ok) throw new Error('AI ' + r.status);
+      const txt = contentText((await r.json())?.choices?.[0]?.message?.content).replace(/```(?:json)?/gi, '');
+      const j = tryJSON(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+      if (!j || !Array.isArray(j.tips) || !j.tips.length) throw new Error('bad advice json');
+      return j;
+    } finally { clearTimeout(tm); }
+  };
+  let j; try { j = await ask(MODELS.gemini); } catch (e) { console.error('advice', e.message); j = await ask(MODELS.fast).catch(e2 => { console.error('advice2', e2.message); return null; }); }
+  if (!j) throw fail(502, 'Советник сейчас не отвечает — попробуйте через минуту');
+  const str = (v, n) => String(v ?? '').replace(/[<>]/g, '').trim().slice(0, n);
+  const m = j.meal && Array.isArray(j.meal.items) && j.meal.items.length ? {
+    when: str(j.meal.when, 20), kcal: Math.round(+j.meal.kcal) || 0, p: Math.round(+j.meal.p) || 0,
+    items: j.meal.items.slice(0, 5).map(i => ({ name: str(i?.name, 50), grams: Math.round(+i?.grams) || 0 })).filter(i => i.name) } : null;
+  return { scope, at: now(), summary: str(j.summary, 400), tips: j.tips.slice(0, 4).map(t => ({ title: str(t?.title, 60), text: str(t?.text, 400) })).filter(t => t.text), meal: scope === 'today' ? m : null };
 }
 // Личные подсказки с телефона: обычные порции человека (после его правок) и диаметр его тарелки.
 // Это данные пользователя — чистим от разметки и ограничиваем объём, чтобы не раздувать запрос.
@@ -836,6 +870,7 @@ async function api(req, res, url) {
   }
   const me = need(req);
   // настройки напоминаний и участия: еда, вода, помидоры, доска почёта
+  if (p === '/api/advice' && M === 'POST') return send(res, 200, await advice(me, await json(req, 64_000)));
   if (p === '/api/prefs' && M === 'GET') return send(res, 200, prefsOf(me.id));
   if (p === '/api/prefs' && M === 'PUT') {
     rate('prefs:' + me.id, 30, 600_000);
@@ -1343,7 +1378,7 @@ async function staticFile(file) {
    Такой адрес не меняется, пока не поменялся сам файл, — браузер и service worker берут его с телефона
    без единого запроса к серверу. По сети при запуске идёт только сама страница. */
 const INDEX = join(ROOT, 'index.html');
-const SHELL_ASSETS = ['tokens.css', 'app.css', 'config.js', 'calc.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js'];
+const SHELL_ASSETS = ['tokens.css', 'app.css', 'config.js', 'calc.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
 async function versionAssets(html) {
   for (const a of SHELL_ASSETS) {
     let f; try { f = await staticFile(join(ROOT, a)); } catch { continue; }

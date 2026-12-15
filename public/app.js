@@ -291,7 +291,7 @@
   }
 
   // рисуем только то, что сейчас на экране; остальное — при переходе на вкладку (showTab вызывает render)
-  function render() { renderTop(); if (tab === 'today') { renderWeek(); renderGoal(); renderSummary(); renderWater(); renderMeals(); } if (tab === 'activity') renderActivity(); if (tab === 'profile') renderProfile(); }
+  function render() { renderTop(); if (tab === 'today') { renderWeek(); renderGoal(); renderSummary(); renderWater(); renderMeals(); const adv = $('#advToday'); if (adv) { adv.hidden = selected !== today(); window.HFAdvisor?.render(); } } if (tab === 'activity') renderActivity(); if (tab === 'profile') renderProfile(); }
 
   /* ---------- цель «ради чего» + кайдзен ----------
      Человек бросает, когда не видит прогресса и забывает, ради чего старается. Поэтому на главном экране:
@@ -1198,45 +1198,122 @@
       tile('t-water', 'Вода', `${st.water || 0}<small>%</small>`, 'в среднем от нормы', st.water),
       tile('t-act', 'Активность', `${st.workouts}<small> ${plural(st.workouts, 'трен.', 'трен.', 'трен.')}</small>`, `${st.actKcal} активных ккал`, null),
     ].join('');
-    renderWeight(); renderWeekBars();
+    renderWeight(); renderWeekBars(); window.HFAdvisor?.renderMonth();
   }
   document.querySelectorAll('#stPeriod [data-days]').forEach(b => b.onclick = () => { statDays = +b.dataset.days; renderStats(); });
+  // вес: свой период (взвешивания редкие — 7 дней мало), точки нажимаются, ошибочные записи можно удалить
+  let wRange = 90, wSel = null;
+  const fmtD = d => new Date(d + 'T12:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+  const kgS = v => String(Math.round(v * 10) / 10).replace('.', ',');
   function renderWeight() {
-    const box = $('#wChart'), pts = HFCalc.weightTrend(db.weights.slice(-60));
-    if (pts.length < 2) { box.innerHTML = `<p class="wchart-empty">Записывайте вес утром натощак 2–3 раза в неделю — покажем тренд без скачков воды.</p>`; return; }
-    const W = 320, H = 150, pl = 30, pr = 8, pt = 10, pb = 20;
-    const vals = pts.flatMap(p => [p.kg, p.trend]).concat(db.profile.target ? [db.profile.target] : []);
+    const box = $('#wChart');
+    document.querySelectorAll('#wRange [data-wr]').forEach(b => b.setAttribute('aria-checked', String(+b.dataset.wr === wRange)));
+    const from = wRange ? keyOf(new Date(Date.now() - wRange * 864e5)) : '';
+    const all = HFCalc.weightTrend(db.weights.slice(-400)), pts = all.filter(p => p.date >= from);
+    $('#wList').innerHTML = db.weights.slice().reverse().slice(0, 60).map(w => `<li><span>${fmtD(w.date)}</span><b>${kgS(w.kg)} кг</b><button class="icon-btn" data-wdel="${w.date}" aria-label="Удалить вес за ${fmtD(w.date)}"><svg><use href="#i-x"/></svg></button></li>`).join('') || '<li class="sub">Пока нет записей</li>';
+    $('#wList').querySelectorAll('[data-wdel]').forEach(b => b.onclick = () => {
+      const i = db.weights.findIndex(w => w.date === b.dataset.wdel); if (i < 0) return;
+      const [gone] = db.weights.splice(i, 1); save(); renderStats();
+      toast(`Удалено: ${kgS(gone.kg)} кг за ${fmtD(gone.date)}`, 'Вернуть', () => { db.weights.push(gone); db.weights.sort((a, b) => a.date.localeCompare(b.date)); save(); renderStats(); });
+    });
+    if (pts.length < 2) { box.innerHTML = `<p class="wchart-empty">${all.length >= 2 ? 'За этот период меньше двух взвешиваний — выберите период длиннее.' : 'Записывайте вес утром натощак 2–3 раза в неделю — покажем тренд без скачков воды.'}</p>`; $('#wDetail').textContent = ''; return; }
+    const W = 320, H = 160, pl = 30, pr = 10, pt = 12, pb = 20, tgt = +db.profile.target || 0;
+    const vals = pts.flatMap(p => [p.kg, p.trend]); const showT = tgt && Math.abs(tgt - Math.min(...vals)) < 6; if (showT) vals.push(tgt);
     let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5); if (hi - lo < 2) { hi += 1; lo -= 1; }
-    const t0 = Date.parse(pts[0].date), t1 = Date.parse(pts[pts.length - 1].date) || t0 + 1;
+    const t0 = Date.parse(pts[0].date), t1 = Date.parse(pts.at(-1).date) || t0 + 1;
     const x = d => pl + (Date.parse(d) - t0) / Math.max(1, t1 - t0) * (W - pl - pr), y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
     const ticks = [lo, Math.round((lo + hi) / 2 * 10) / 10, hi];
     const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)} ${y(p.trend).toFixed(1)}`).join(' ');
-    const area = line + ` L${x(pts[pts.length - 1].date).toFixed(1)} ${H - pb} L${x(pts[0].date).toFixed(1)} ${H - pb} Z`;
-    const f = d => new Date(d + 'T12:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
-    const last = pts[pts.length - 1], first = pts[0], diff = Math.round((last.trend - first.trend) * 10) / 10;
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График веса: тренд ${last.trend} кг">
+    const area = line + ` L${x(pts.at(-1).date).toFixed(1)} ${H - pb} L${x(pts[0].date).toFixed(1)} ${H - pb} Z`;
+    const sel = pts.find(p => p.date === wSel) || pts.at(-1);
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График веса: от ${kgS(pts[0].trend)} до ${kgS(pts.at(-1).trend)} кг">
       ${ticks.map(v => `<line class="w-grid" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/><text class="w-lbl" x="${pl - 6}" y="${y(v) + 3}" text-anchor="end">${v}</text>`).join('')}
-      ${db.profile.target && db.profile.target >= lo && db.profile.target <= hi ? `<line class="w-goal" x1="${pl}" x2="${W - pr}" y1="${y(db.profile.target)}" y2="${y(db.profile.target)}"/>` : ''}
+      ${showT ? `<line class="w-goal" x1="${pl}" x2="${W - pr}" y1="${y(tgt)}" y2="${y(tgt)}"/><text class="w-lbl" x="${W - pr}" y="${y(tgt) - 4}" text-anchor="end">цель ${kgS(tgt)}</text>` : ''}
       <path class="w-area" d="${area}" opacity="0.7"/>
-      ${pts.map(p => `<circle class="w-dot" cx="${x(p.date).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="2.5"/>`).join('')}
+      <line class="w-cursor" x1="${x(sel.date)}" x2="${x(sel.date)}" y1="${pt}" y2="${H - pb}"/>
+      ${pts.map(p => `<circle class="w-dot${p === sel ? ' sel' : ''}" cx="${x(p.date).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="${p === sel ? 4.5 : 2.5}"/>`).join('')}
       <path class="w-trend" d="${line}"/>
-      <text class="w-lbl" x="${pl}" y="${H - 4}">${f(first.date)}</text><text class="w-lbl" x="${W - pr}" y="${H - 4}" text-anchor="end">${f(last.date)}</text>
+      <text class="w-lbl" x="${pl}" y="${H - 4}">${fmtD(pts[0].date)}</text><text class="w-lbl" x="${W - pr}" y="${H - 4}" text-anchor="end">${fmtD(pts.at(-1).date)}</text>
       </svg>`;
+    const diff = sel.trend - pts[0].trend;
+    $('#wDetail').innerHTML = `<b>${fmtD(sel.date)}: ${kgS(sel.kg)} кг</b> · тренд ${kgS(sel.trend)}${sel !== pts[0] ? ` · ${diff <= 0 ? '−' : '+'}${kgS(Math.abs(diff))} кг с ${fmtD(pts[0].date)}` : ''}`;
+    // нажатие/протяжка пальцем по графику — ближайшее взвешивание
+    const svg = box.querySelector('svg'), pick = e => {
+      const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
+      let best = pts[0]; for (const p of pts) if (Math.abs(x(p.date) - px) < Math.abs(x(best.date) - px)) best = p;
+      if (best.date !== wSel) { wSel = best.date; renderWeight(); }
+    };
+    svg.addEventListener('pointerdown', pick); svg.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') pick(e); });
   }
+  document.querySelectorAll('#wRange [data-wr]').forEach(b => b.onclick = () => { wRange = +b.dataset.wr; wSel = null; renderWeight(); });
+
+  // столбики: калории / белок / вода; 90 дней — по неделям (среднее за дни с записями); нажатие — подробности дня
+  let barsM = 'kcal', barSel = null;
+  const BAR_META = { kcal: ['Калории', 'ккал'], p: ['Белок', 'г'], water: ['Вода', 'мл'] };
   function renderWeekBars() {
-    const now = new Date(), box = $('#weekBars'), wd = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'], n = statDays;
-    const rows = [];
-    for (let i = n - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = keyOf(d);
-      const goal = db.settings.goal + actKcal(k);
-      rows.push({ k, i, lbl: n <= 7 ? wd[d.getDay()] : (i % 5 === 0 ? String(d.getDate()) : ''), eaten: db.days[k] ? dayTotals(k).kcal : 0, goal });
+    const now = new Date(), box = $('#weekBars'), wd = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'], n = statDays, s = db.settings, m = barsM;
+    document.querySelectorAll('#barsMetric [data-m]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.m === m)));
+    const dayRow = (d, i) => {
+      const k = keyOf(d), dd = db.days[k], logged = (dd?.meals?.length || 0) > 0, t = logged ? dayTotals(k) : { kcal: 0, p: 0 };
+      const goal = m === 'kcal' ? s.goal + actKcal(k) : m === 'p' ? s.p : s.waterGoal, v = m === 'kcal' ? t.kcal : m === 'p' ? t.p : dd?.water || 0;
+      return { k, d, i, v, goal, logged: m === 'water' ? v > 0 : logged, t };
+    };
+    let rows = [];
+    for (let i = n - 1; i >= 0; i--) rows.push(dayRow(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), i));
+    const weekly = n > 30;
+    if (weekly) {
+      const wk = [];
+      for (let j = 0; j < rows.length; j += 7) {
+        const chunk = rows.slice(j, j + 7), L = chunk.filter(r => r.logged);
+        wk.push({ k: chunk[0].k, k2: chunk.at(-1).k, i: rows.length - j, week: true, logged: L.length > 0, nLogged: L.length, nDays: chunk.length,
+          v: L.length ? L.reduce((a, r) => a + r.v, 0) / L.length : 0, goal: chunk.reduce((a, r) => a + r.goal, 0) / chunk.length });
+      }
+      rows = wk;
     }
-    const max = Math.max(...rows.map(r => Math.max(r.eaten, r.goal))) * 1.1 || 1;
-    $('#barsTitle').textContent = n <= 7 ? 'Калории за неделю' : 'Калории за 30 дней';
-    box.classList.toggle('dense', n > 7);
-    box.innerHTML = rows.map(r => `<div class="bar" title="${Math.round(r.eaten)} из ${r.goal} ккал"><div class="bar-col"><i class="${r.eaten > r.goal * 1.1 ? 'over' : r.eaten && Math.abs(r.eaten - r.goal) <= r.goal * 0.1 ? 'ok' : ''}" style="height:${r.eaten / max * 100}%"></i><b style="bottom:${r.goal / max * 100}%"></b></div><span>${r.lbl}</span></div>`).join('');
-    box.setAttribute('aria-label', `Калории за ${n} дней: ` + rows.filter(r => r.eaten).map(r => `${r.k.slice(5)} ${Math.round(r.eaten)}`).join(', '));
+    rows.forEach((r, j) => r.lbl = weekly ? (j % 3 === 0 ? fmtD(r.k).replace(/\.$/, '') : '') : n <= 7 ? wd[r.d.getDay()] : (r.i % 5 === 0 ? String(r.d.getDate()) : ''));
+    const max = Math.max(...rows.map(r => Math.max(r.v, r.goal))) * 1.1 || 1;
+    const cls = r => !r.v ? '' : m === 'kcal' ? (r.v > r.goal * 1.1 ? 'over' : Math.abs(r.v - r.goal) <= r.goal * 0.1 ? 'ok' : '') : r.v >= r.goal * 0.9 ? 'ok' : '';
+    $('#barsTitle').textContent = `${BAR_META[m][0]} ${n <= 7 ? 'за неделю' : weekly ? 'по неделям' : 'за 30 дней'}`;
+    box.className = `bars${n > 7 ? ' dense' : ''}${weekly ? ' weekly' : ''}`;
+    box.style.gridTemplateColumns = `repeat(${rows.length}, minmax(0, 1fr))`;
+    if (!rows.some(r => r.k === barSel)) barSel = null;
+    box.innerHTML = rows.map(r => `<button class="bar${r.k === barSel ? ' sel' : ''}" data-bar="${r.k}" aria-label="${weekly ? `Неделя с ${fmtD(r.k)}` : fmtD(r.k)}: ${Math.round(r.v)} ${BAR_META[m][1]}"><div class="bar-col"><i class="${cls(r)}" style="height:${r.v / max * 100}%"></i><b style="bottom:${r.goal / max * 100}%"></b></div><span>${r.lbl}</span></button>`).join('');
+    const detail = r => {
+      const u = BAR_META[m][1], v = Math.round(r.v), g = Math.round(r.goal);
+      if (r.week) return r.nLogged ? `<b>${fmtD(r.k)} – ${fmtD(r.k2)}</b> · в среднем ${v} из ${g} ${u} · записи ${r.nLogged} из ${r.nDays} дн.` : `<b>${fmtD(r.k)} – ${fmtD(r.k2)}</b> · нет записей`;
+      if (!r.logged) return `<b>${wd[r.d.getDay()]}, ${fmtD(r.k)}</b> · нет записей`;
+      return `<b>${wd[r.d.getDay()]}, ${fmtD(r.k)}</b> · ${v} из ${g} ${u}${m === 'kcal' ? ` · Б ${Math.round(r.t.p)} г` : ''} · <a href="#" data-goday="${r.k}">открыть день</a>`;
+    };
+    const sel = rows.find(r => r.k === barSel);
+    $('#barsDetail').innerHTML = sel ? detail(sel) : 'Нажмите на столбик — покажем день';
+    box.querySelectorAll('[data-bar]').forEach(b => b.onclick = () => { barSel = barSel === b.dataset.bar ? null : b.dataset.bar; renderWeekBars(); });
+    $('#barsDetail').querySelector('[data-goday]')?.addEventListener('click', e => { e.preventDefault(); selected = e.target.dataset.goday; showTab('today'); render(); });
+    box.setAttribute('aria-label', `${BAR_META[m][0]} за ${n} дней`);
   }
+  document.querySelectorAll('#barsMetric [data-m]').forEach(b => b.onclick = () => { barsM = b.dataset.m; renderWeekBars(); });
+
+  // быстрая запись веса с главного экрана — без похода в профиль
+  function openWeigh() {
+    const kg = lastKg(), tw = db.weights.find(w => w.date === today());
+    $('#wsInput').value = kg ? (+kg).toFixed(1) : '';
+    const prev = db.weights.filter(w => w.date < today()).at(-1);
+    $('#wsHint').textContent = tw ? `Сегодня уже записано ${kgS(tw.kg)} кг — можно поправить.` : prev ? `Прошлый раз: ${kgS(prev.kg)} кг, ${fmtD(prev.date)}. Утром натощак цифры честнее.` : 'Утром, натощак, после туалета — так цифры честнее.';
+    openDialog($('#weighSheet'), '#wsInput');
+  }
+  const bumpWs = d => { const v = (+String($('#wsInput').value).replace(',', '.') || lastKg() || 70) + d; $('#wsInput').value = (Math.round(v * 10) / 10).toFixed(1); };
+  $('#wsMinus').onclick = () => bumpWs(-0.1); $('#wsPlus').onclick = () => bumpWs(0.1);
+  $('#wsSave').onclick = () => {
+    const v = +String($('#wsInput').value).replace(',', '.');
+    if (!(v >= 30 && v <= 300)) { toast('Введите вес от 30 до 300 кг'); $('#wsInput').focus(); return; }
+    const prev = db.weights.filter(w => w.date < today()).at(-1);
+    logWeight(Math.round(v * 10) / 10, false); db.profile.weight = Math.round(v * 10) / 10; applyProfile(); save();
+    closeDialog($('#weighSheet')); render();
+    const d = prev ? Math.round((v - prev.kg) * 10) / 10 : 0;
+    toast(prev && d ? `Записано: ${kgS(v)} кг (${d < 0 ? '−' : '+'}${kgS(Math.abs(d))} с ${fmtD(prev.date)}). Один день — не показатель, смотрим тренд` : `Записано: ${kgS(v)} кг`);
+  };
+  const gw = $('#gcWeigh');
+  gw.addEventListener('click', e => { e.stopPropagation(); openWeigh(); });
+  gw.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openWeigh(); } });
 
   $('#shareMeal').onclick = async () => {
     const d = draft;
