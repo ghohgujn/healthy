@@ -87,7 +87,9 @@ CREATE INDEX IF NOT EXISTS comments_media ON comments (media);
 CREATE INDEX IF NOT EXISTS reports_media ON reports (media);`);
 db.exec(`CREATE TABLE IF NOT EXISTS user_prefs (user_id INTEGER PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tomatoes (id INTEGER PRIMARY KEY, sender INTEGER NOT NULL, recipient INTEGER NOT NULL, day TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, UNIQUE (sender, recipient, day));
-CREATE INDEX IF NOT EXISTS tomatoes_to ON tomatoes (recipient, seen);`);
+CREATE INDEX IF NOT EXISTS tomatoes_to ON tomatoes (recipient, seen);
+CREATE TABLE IF NOT EXISTS board (user_id INTEGER NOT NULL, month TEXT NOT NULL, norm INTEGER NOT NULL, logged INTEGER NOT NULL, pct INTEGER, updated INTEGER NOT NULL, PRIMARY KEY (user_id, month));
+CREATE INDEX IF NOT EXISTS board_month ON board (month, norm DESC);`);
 db.exec('PRAGMA optimize');
 const now = () => Date.now();
 // дайджест дневника: то, что нужно сводке дня и помощнику (10 последних дней без фото), — единицы килобайт вместо мегабайт
@@ -855,6 +857,21 @@ async function api(req, res, url) {
     notify(to.id, { title: `🍅 ${me.name} кинул(а) в вас помидор!`, body: 'Пора записать еду и БЖУ — откройте дневник.', url: '/?tab=today', tag: 'tomato' });
     return send(res, 200, { ok: true });
   }
+  // Доска почёта за месяц: по дням в норме калорий (дисциплина) или по % пути к весу-цели (результат).
+  // Килограммы не показываем — только проценты. Кто выключил «Показывать меня на доске», тех нет.
+  if (p === '/api/board' && M === 'GET') {
+    rate('board:' + me.id, 60, 60_000);
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : dayKeyTz(now(), me.tz).slice(0, 7);
+    const friendsOnly = url.searchParams.get('scope') === 'friends', byPath = url.searchParams.get('sort') === 'path';
+    const ids = friendsOnly ? [me.id, ...q("SELECT CASE WHEN a = ? THEN b ELSE a END id FROM friends WHERE (a = ? OR b = ?) AND status = 'accepted'").all(me.id, me.id, me.id).map(r => r.id)] : null;
+    const rows = q(`SELECT b.user_id, b.norm, b.logged, b.pct, u.id, u.username, u.name, u.avatar, u.bio, u.stats FROM board b JOIN users u ON u.id = b.user_id
+      WHERE b.month = ? AND u.id != ? ${byPath ? 'AND b.pct IS NOT NULL' : 'AND b.logged > 0'} ${ids ? `AND b.user_id IN (${ids.map(() => '?').join(',')})` : ''}
+      ORDER BY ${byPath ? 'b.pct DESC, b.norm DESC' : 'b.norm DESC, b.logged DESC'} LIMIT 60`).all(month, BOT_ID, ...(ids || []));
+    const list = rows.filter(r => r.user_id === me.id || prefsOf(r.user_id).board);
+    const top = list.slice(0, 10).map((r, i) => ({ place: i + 1, user: pub(r), norm: r.norm, logged: r.logged, pct: r.pct, me: r.user_id === me.id }));
+    const mine = list.findIndex(r => r.user_id === me.id);
+    return send(res, 200, { month, top, me: mine >= 10 ? { place: mine + 1, norm: list[mine].norm, logged: list[mine].logged, pct: list[mine].pct } : null });
+  }
   if (p === '/api/tomatoes' && M === 'GET') {
     const rows = q(`SELECT t.id, t.created, u.id uid, u.name FROM tomatoes t JOIN users u ON u.id = t.sender
       WHERE t.recipient = ? AND t.seen = 0 ORDER BY t.id DESC LIMIT 10`).all(me.id);
@@ -1058,6 +1075,7 @@ async function api(req, res, url) {
     const at = Math.max(now(), cur + 1);
     db.exec('BEGIN'); try { q('INSERT INTO user_sync (user_id, data, at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, at = excluded.at').run(me.id, raw, at);
       q('UPDATE users SET sync_at = ?, sync_digest = ? WHERE id = ?').run(at, syncDigest(parsed), me.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+    try { boardUpdate(me.id, parsed, me.tz); } catch (e) { console.error('board', me.id, e.message); }
     return send(res, 200, { ok: true, at });
   }
   if (p === '/api/sync' && M === 'GET') {
@@ -1457,6 +1475,28 @@ function coachEvening(u, date, weekly) {
 function coachSay(uid, text) {
   q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(BOT_ID, uid, 'text', text, null, null, now(), null);
   notify(uid, { title: 'Помощник по питанию', body: text.split('\n').slice(0, 2).join(' · ').slice(0, 140), url: `/?chat=${BOT_ID}`, tag: 'coach' });
+}
+// Итоги месяца для доски почёта — пересчитываем при каждой синхронизации дневника (текущий и прошлый месяц).
+// «В норме» — день, где записано хотя бы 2 приёма пищи и калории в пределах ±10% от цели с учётом активности.
+function boardUpdate(uid, data, tz) {
+  const today = dayKeyTz(now(), tz), cur = today.slice(0, 7);
+  const d = new Date(cur + '-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 1); const prev = d.toISOString().slice(0, 7);
+  const ws = (Array.isArray(data.weights) ? data.weights : []).filter(w => w && /^\d{4}-\d{2}-\d{2}$/.test(w.date) && +w.kg > 20).sort((a, b) => a.date.localeCompare(b.date));
+  const tgt = +data.profile?.target;
+  for (const month of [cur, prev]) {
+    let norm = 0, logged = 0;
+    for (const date of Object.keys(data.days || {})) {
+      if (!date.startsWith(month) || date > today) continue;
+      const st = dayStatsOf(data, date);
+      if (st.meals >= 1) logged++;
+      if (st.meals >= 2 && Math.abs(st.kcal - st.goal) <= st.goal * 0.1) norm++;
+    }
+    const upTo = ws.filter(w => w.date <= month + '-31'), start = ws[0]?.kg, last = upTo.at(-1)?.kg;
+    const pct = tgt && start && last && upTo.length >= 2 && Math.abs(start - tgt) >= 0.5 ? Math.max(0, Math.min(100, Math.round((start - last) / (start - tgt) * 100))) : null;
+    if (!logged && pct === null) { q('DELETE FROM board WHERE user_id = ? AND month = ?').run(uid, month); continue; }
+    q(`INSERT INTO board (user_id, month, norm, logged, pct, updated) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, month) DO UPDATE SET norm = excluded.norm, logged = excluded.logged, pct = excluded.pct, updated = excluded.updated`).run(uid, month, norm, logged, pct, now());
+  }
 }
 const prefsOf = uid => { const r = q('SELECT data FROM user_prefs WHERE user_id = ?').get(uid); let v = null; try { v = r && JSON.parse(r.data); } catch {} return cleanPrefs(v); };
 // Напоминания записать еду и воду — по привычкам человека (server/reminders.js). Только тем, у кого включены пуши.

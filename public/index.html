@@ -187,6 +187,16 @@
         <button role="radio" data-scope="all" aria-checked="true">Для вас</button><button role="radio" data-scope="friends" aria-checked="false">Друзья</button>
       </div>
       <div id="feedAuth" hidden></div>
+      <section class="card board" id="board" hidden aria-labelledby="boardTitle">
+        <div class="board-head">
+          <button class="icon-btn" id="boardPrev" aria-label="Прошлый месяц"><svg style="transform:scaleX(-1)"><use href="#i-chev"/></svg></button>
+          <h2 class="h2" id="boardTitle">Доска почёта</h2>
+          <button class="icon-btn" id="boardNext" aria-label="Следующий месяц"><svg><use href="#i-chev"/></svg></button>
+        </div>
+        <div class="seg board-seg" role="radiogroup" aria-label="Рейтинг"><button role="radio" data-sort="norm" aria-checked="true">Дни в норме</button><button role="radio" data-sort="path" aria-checked="false">Путь к цели</button></div>
+        <ol class="board-list" id="boardList"></ol>
+        <p class="sub small board-me" id="boardMe" hidden></p>
+      </section>
       <div id="feedView" class="feed"></div>
     </section>
 

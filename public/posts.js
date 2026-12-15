@@ -180,10 +180,40 @@
       <button class="btn btn-primary" id="feedLogin">Войти или создать аккаунт</button></div>`, $('#feedLogin').onclick = () => HF.showTab('chats');
     return !!me;
   }
+  /* ---------- доска почёта: топ месяца в общей ленте и среди друзей ---------- */
+  let boardMonth = '', boardSort = 'norm', boardSeq = 0;
+  const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+  const monthShift = (m, n) => { const d = new Date(m + '-15T12:00:00'); d.setMonth(d.getMonth() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const thisMonth = () => HF.today().slice(0, 7);
+  async function loadBoard() {
+    const box = $('#board'); if (!S().me) { box.hidden = true; return; }
+    boardMonth ||= thisMonth();
+    const seq = ++boardSeq;
+    let r; try { r = await api(`/api/board?scope=${scope}&sort=${boardSort}&month=${boardMonth}`); } catch { box.hidden = true; return; }
+    if (seq !== boardSeq) return;
+    box.hidden = false;
+    $('#boardTitle').textContent = `${scope === 'friends' ? 'Среди друзей' : 'Доска почёта'} · ${MONTHS[+boardMonth.slice(5) - 1]}`;
+    $('#boardNext').disabled = boardMonth >= thisMonth();
+    const medal = i => ['🥇', '🥈', '🥉'][i - 1] || `<span class="bd-n">${i}</span>`;
+    const val = x => boardSort === 'path' ? `<b>${x.pct}%</b><small>пути</small>` : `<b>${x.norm}</b><small>${S().plural(x.norm, 'день', 'дня', 'дней')} в норме</small>`;
+    $('#boardList').innerHTML = r.top.length ? r.top.map(x => `<li class="${x.me ? 'me' : ''}"><span class="bd-place">${medal(x.place)}</span>
+        <button class="bd-user" data-user="${x.user.id}">${avaHTML(x.user)}<span>${esc(x.user.name)}${x.me ? ' <small>(вы)</small>' : ''}</span></button>
+        <span class="bd-val">${val(x)}</span></li>`).join('')
+      : `<li class="bd-empty">${boardSort === 'path' ? 'Пока никто не указал вес-цель и не взвесился дважды.' : scope === 'friends' ? 'У друзей пока нет записей за этот месяц.' : 'За этот месяц пока нет записей.'}</li>`;
+    $('#boardMe').hidden = !r.me; if (r.me) $('#boardMe').textContent = `Вы — ${r.me.place}-е место · ${boardSort === 'path' ? `${r.me.pct}% пути` : `${r.me.norm} ${S().plural(r.me.norm, 'день', 'дня', 'дней')} в норме`}`;
+    $('#boardList').querySelectorAll('[data-user]').forEach(b => b.onclick = () => openUser(+b.dataset.user));
+  }
+  $('#boardPrev').onclick = () => { boardMonth = monthShift(boardMonth || thisMonth(), -1); loadBoard(); };
+  $('#boardNext').onclick = () => { if (boardMonth < thisMonth()) { boardMonth = monthShift(boardMonth, 1); loadBoard(); } };
+  document.querySelectorAll('#board [data-sort]').forEach(b => b.onclick = () => {
+    boardSort = b.dataset.sort; document.querySelectorAll('#board [data-sort]').forEach(x => x.setAttribute('aria-checked', String(x === b))); loadBoard();
+  });
+
   async function loadFeed(reset, soft) {
     if (!feedGate() || feedLoading || (!reset && feedEnd)) return;
     if (soft && feedScope === scope && Date.now() - feedAt < 30000) return;   // только что грузили — не дёргаем сеть и не перерисовываем
     feedAt = Date.now(); feedScope = scope;
+    if (reset) loadBoard();
     feedLoading = true;
     if (reset && !feedPosts.length) $('#feedView').innerHTML = '<div class="uv-loading"><div class="scan"></div></div>';
     try {

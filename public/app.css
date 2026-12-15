@@ -1921,3 +1921,24 @@ html.no-select { overscroll-behavior: none; }
 .goal-card.level-up { animation: gcpop 0.6s cubic-bezier(.2,1.6,.4,1); }
 @keyframes gcpop { 50% { transform: scale(1.03); } }
 #gsIdeas { margin: 8px 0 4px; }
+
+/* доска почёта */
+.board { margin-bottom: var(--space-md); }
+.board-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.board-head .h2 { flex: 1; text-align: center; margin: 0; }
+.board-head .icon-btn:disabled { opacity: 0.3; }
+.board-seg { margin: 10px 0 6px; }
+.board-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.board-list li { display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--color-rule); }
+.board-list li:first-child { border-top: 0; }
+.board-list li.me { background: color-mix(in oklch, var(--color-ok) 12%, transparent); border-radius: 12px; padding-inline: 6px; }
+.bd-place { font-size: 20px; text-align: center; }
+.bd-n { font-size: 15px; font-weight: 700; opacity: 0.6; }
+.bd-user { display: flex; align-items: center; gap: 10px; min-width: 0; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; }
+.bd-user > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.bd-user .avatar { width: 34px; height: 34px; flex: none; font-size: 14px; }
+.bd-val { display: grid; text-align: right; line-height: 1.1; }
+.bd-val b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.bd-val small { font-size: 11px; opacity: 0.65; }
+.bd-empty { display: block !important; opacity: 0.7; padding: 10px 0; }
+.board-me { margin: 8px 0 0; text-align: center; }
