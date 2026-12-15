@@ -469,7 +469,8 @@
   // Открываем её напрямую; вызов обязан быть синхронным в обработчике касания, иначе iOS его заблокирует.
   const iOSDevice = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   async function openCamera() {
-    if (iOSDevice) { $('#cameraInput').click(); return; }
+    // iPhone: поле без capture — iOS сам показывает меню «Снять фото / Медиатека / Выбрать файл» (системная камера + галерея)
+    if (iOSDevice) { $('#photoInput').value = ''; $('#photoInput').click(); return; }
     camEl.classList.remove('shot'); $('#camFrozen').hidden = true; $('#camFallback').hidden = true; $('#camResume').hidden = true;
     $('#camShutter').disabled = false; video.hidden = false; $('.cam-frame').hidden = false;
     $('#camHint').textContent = 'Вся тарелка в кадре, снимайте сверху';
