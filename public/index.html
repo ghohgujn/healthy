@@ -243,7 +243,7 @@
         <div class="st-insight" id="stInsight"></div>
         <div class="card prof-card st-weight">
           <div class="row-between"><div><h2 class="h2">Вес</h2><p class="sub" id="wNow"></p></div>
-            <div class="weigh"><button class="round-btn" id="weighMinus" aria-label="Меньше на 0,1 кг"><svg><use href="#i-minus"/></svg></button><input class="input" id="weighInput" type="number" inputmode="decimal" step="0.1" min="30" max="300" placeholder="кг" aria-label="Вес сегодня"><button class="round-btn" id="weighPlus" aria-label="Больше на 0,1 кг"><svg><use href="#i-plus"/></svg></button></div></div>
+            <div class="weigh"><button class="round-btn" id="weighMinus" aria-label="Меньше на 0,1 кг"><svg><use href="#i-minus"/></svg></button><input class="input" id="weighInput" type="text" inputmode="decimal" placeholder="кг" aria-label="Вес сегодня"><button class="round-btn" id="weighPlus" aria-label="Больше на 0,1 кг"><svg><use href="#i-plus"/></svg></button></div></div>
           <div class="w-goalbar" id="wGoal" hidden></div>
           <button class="btn btn-primary st-weigh-btn" id="weighBtn">Записать вес за сегодня</button>
           <div class="wchart" id="wChart"></div>
@@ -407,8 +407,10 @@
             <div class="total"><i style="--c: var(--color-carb)"></i><b id="tC">0</b><span>углев.</span></div>
           </div>
 
+          <button class="link-btn" id="undoAnalysis" hidden>Вернуть предыдущий расчёт</button>
           <section class="mass-block">
             <label class="mass-row"><span><b>Вес всей порции</b><small class="sub" id="massHint"></small></span><input id="fullGrams" class="input" type="text" inputmode="decimal" enterkeyhint="done" aria-label="Вес полной порции, г"><b>г</b></label>
+            <p class="sub small" id="scaleNote" hidden>Общий вес меняет все продукты пропорционально. Граммы каждого можно поправить ниже.</p>
             <button type="button" class="link-btn" id="sideShot">+ Фото сбоку для оценки высоты</button>
             <input id="sideInput" type="file" accept="image/*" hidden>
             <details id="pieceCalc"><summary>Посчитать по штукам</summary>
@@ -428,7 +430,7 @@
             <div class="chips" id="qOptions"></div>
           </div>
           <div class="refine" id="refine">
-            <label class="refine-lbl" for="caption"><svg aria-hidden="true"><use href="#i-spark"/></svg>Подсказать нейросети</label>
+            <label class="refine-lbl" for="caption"><svg aria-hidden="true"><use href="#i-spark"/></svg>Уточните и нажмите ↻ для пересчёта</label>
             <div class="refine-box">
               <input class="refine-input" id="caption" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="2 котлеты, гречка 200 г, без масла">
               <button class="refine-mic" id="captionMic" type="button" aria-label="Надиктовать"><svg><use href="#i-mic"/></svg></button>

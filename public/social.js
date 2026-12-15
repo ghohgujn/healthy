@@ -109,7 +109,10 @@
     renderAuth(); renderAccountCard(); renderHealthCard();
     if (tab === 'profile') { loadHabits(); window.HFPosts?.refresh(); }
     else if (tab === 'feed') window.HFPosts?.refresh();
-    if (me) { refreshSocial(); restoreIfEmpty().then(pullHealth); syncPush(true); route(); window.HFShare?.afterAuth();
+    if (me) {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz && tz !== me.tz) api('/api/me', { method: 'PATCH', body: { tz } }).catch(() => {});
+      refreshSocial(); restoreIfEmpty().then(pullHealth); syncPush(true); route(); window.HFShare?.afterAuth();
       // первый запуск с экрана «Домой» на iPhone — тот самый момент, когда уведомления наконец можно включить
       if (standalone) maybeAskPush('standalone', 2500); else if (friends.length) maybeAskPush('start', 6000); }
     // пришёл по ссылке друга без аккаунта — сразу экран «вас зовут», даже если онбординг уже проходили на этом телефоне
@@ -157,12 +160,16 @@
   }
   async function pushProfile() {
     if (!me) return;
-    const p = HF.db.profile, body = { name: p.name || me.name, stats: stats() };
+    const uid = me.id, p = HF.db.profile, body = { name: p.name || me.name, stats: stats() };
     try { body.tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}   // сервер считает «сегодня» по часам телефона
     if (p.avatar && !me.avatar) {
       try { body.avatar = (await uploadImage(p.avatar)).id; } catch (e) { logError('avatar', e); }
     }
-    try { me = { ...me, ...(await api('/api/me', { method: 'PATCH', body })).me }; } catch {}
+    if (me?.id !== uid) return;
+    try {
+      const r = await api('/api/me', { method: 'PATCH', body });
+      if (me?.id === uid) me = { ...me, ...r.me };
+    } catch {}
   }
   function stats() {
     const s = HF.streakInfo(), d = new Date(); let w = 0;
@@ -212,12 +219,13 @@
       const b = $('#logoutBtn');
       if (Date.now() - outArm > 3000) { outArm = Date.now(); b.textContent = 'Точно выйти?'; setTimeout(() => { if (b.isConnected && Date.now() - outArm >= 2900) b.textContent = 'Выйти'; }, 3100); return; }
       b.disabled = true; b.textContent = 'Сохраняю…'; clearTimeout(syncT);
-      let saved = true; try { await putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) }); } catch { saved = false; }
+      let saved = true; try { await writing; await HF.hydrated; await putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) }); } catch { saved = false; }
       await dropPush(); try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
-      me = null; justReg = false;
+      me = null; justReg = false; clearTimeout(pushT); clearTimeout(syncT); syncDirty = false;
+      delete $('#purpose').dataset.dirty; delete $('#weighInput').dataset.dirty;
       if (saved) {
-        const name = ''; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.media?.clear(); HF.save(); HF.photos?.clear();
-        for (const k of ['hf.syncAt', 'hf.ref', 'hf.refPost']) try { localStorage.removeItem(k); } catch {}
+        const name = ''; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.media?.clear(); HF.save(false); HF.photos?.clear();
+        for (const k of ['hf.syncAt', 'hf.pending', 'hf.ref', 'hf.refPost']) try { localStorage.removeItem(k); } catch {}
         HF.render(); HF.toast('Вы вышли. Дневник сохранён в облаке — войдите, и он вернётся');
       } else HF.toast('Вы вышли. Нет связи — дневник оставлен на этом телефоне, чтобы ничего не потерять', null, null, 7000);
       boot();
@@ -289,7 +297,21 @@
     if (!r.ok) throw new Error(j.error || 'Нет связи с сервером');
     lsSet('hf.syncAt', String(j.at || 0));
   }
-  const trimThumbs = db => { const cut = Date.now() - 30 * 864e5, days = {}; for (const [k, d] of Object.entries(db.days)) days[k] = { ...d, meals: d.meals.map(m => m.time < cut ? { ...m, thumb: '' } : m) }; return days; };
+  // Фото не должны мешать синхронизации цифр. Оставляем запас до серверного предела 8 МБ.
+  function trimThumbs(db) {
+    const cut = Date.now() - 30 * 864e5, days = {};
+    let budget = 5500000;
+    for (const k of Object.keys(db.days).sort().reverse()) {
+      const d = db.days[k];
+      days[k] = { ...d, meals: d.meals.map(m => {
+        if (!m.thumb) return m;
+        if (m.time < cut || m.thumb.length > budget) return { ...m, thumb: '' };
+        budget -= m.thumb.length;
+        return m;
+      }) };
+    }
+    return days;
+  }
   // подтянуть правки с другого устройства (дёшево: сервер отвечает «без изменений», если копия не менялась)
   async function pullMerge(force) {
     if (!me || DEMO || HF.db.owner !== me.id) return;

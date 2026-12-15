@@ -16,7 +16,7 @@ const mock = createServer(async (req, res) => {
   requests.push(b);
   const primary = b.model.startsWith('openai');
   if (raw.includes('timeout') || (primary && raw.includes('slow'))) return;
-  const content = raw.includes('empty') && primary ? '{}' : JSON.stringify({
+  const content = b.messages[0].content.includes('помощник дневника') ? 'Проверьте порции. Добавьте пропущенные напитки.' : raw.includes('empty') && primary ? '{}' : JSON.stringify({
     items: [{ name: 'Блин', grams: '0,25 кг', p_100: 6, f_100: 10, c_100: 18, kcal_100: 186 }],
   });
   res.end(JSON.stringify({ choices: [{ message: { content } }] }));
@@ -94,4 +94,24 @@ test('сводка, видимость доски и помидоры для д�
   assert.equal(summary.kcal,340);
   assert.equal(summary.goal,1850);
   assert.equal(summary.pGoal,0);
+});
+test('помощник отправляет только числа за выбранный период и требует вход', async () => {
+  const { cookie } = await api('auth/register', {username:'coachtest',name:'Test',password:'sandbox'});
+  for (const days of [1,30]) {
+    const facts = { days, logged:days, kcal:1900, p:100, f:60, c:240, goal:2000, pGoal:120, lightDays:0, waterDays:1 };
+    assert.equal((await api('advice',facts)).status,401);
+    const r = await api('advice',{...facts,secret:'ignore'},cookie);
+    assert.match(r.data.tip,/Проверьте/);
+    assert.deepEqual(JSON.parse(requests.at(-1).messages[1].content),facts);
+  }
+});
+test('офлайн-комплект имеет версию и все ресурсы доступны', async () => {
+  const sw = await (await fetch(origin + '/sw.js')).text();
+  assert.match(sw, /hf-shell-[0-9a-f]{20}/);
+  const files = [...sw.match(/const files = \[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+  const html = await (await fetch(origin)).text();
+  for (const [, path] of html.matchAll(/<script defer src="(.+?)"/g)) assert.ok(files.includes(path));
+  for (const path of files) {
+    const r = await fetch(origin+path);assert.equal(r.status,200);await r.arrayBuffer();
+  }
 });

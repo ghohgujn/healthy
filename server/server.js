@@ -485,6 +485,7 @@ function clean(j) {
     if (it.role === 'drink' && it.fat !== 'included') it.fat = 'none';
     if (it.role === 'sauce' && (it.fat === 'light' || it.fat === 'heavy')) it.fat = 'included';
     if (it.fat === 'heavy' && it.f_100 >= 10) it.fat = 'included';
+    if (it.p_100 + it.c_100 + it.f_100 > 105 || (!byMacro && it.kcal_100 > 10 && !ALCO.test(it.name))) bad ||= 'проверьте макронутриенты';
     if (it.grams > 0 && it.kcal_100 === 0 && byMacro <= 5 && !NOCAL.test(it.name) && it.role !== 'drink') bad = bad || `пустое КБЖУ: ${it.name}`;
     return it;
   }).filter(i => i.grams > 0);
@@ -593,6 +594,7 @@ async function analyze0(req, res) {
       // обрезанный ответ или явный брак — спрашиваем запасную модель, а спасённое держим про запас
       if (!cl.items.length) return { model, status: 200, bad: true, why: 'нет продуктов', ms: now() - ta };
       if (image && !pr.j.ref_cm && !caption) cl.confidence = 'low';
+      else if (image && cl.confidence === 'high' && !caption) cl.confidence = 'medium';
       if (pr.truncated || cl.bad) {
         const keep = cl.items.filter(i => i.kcal_100 > 0 || i.role === 'drink' || NOCAL.test(i.name));
         return { model, status: 200, bad: true, why: `${cl.bad || 'обрезанный JSON'}, finish=${ch?.finish_reason || '?'}`, ms: now() - ta, usage: data?.usage, salvage: keep.length && pr.truncated && !cl.bad ? { ...cl, partial: true, items: keep, confidence: 'low' } : null };
@@ -993,7 +995,7 @@ async function api(req, res, url) {
     notify(me.id, { title: 'Healthy Fit', body: 'Уведомления работают 👍', url: '/', tag: 'test' });
     return send(res, 200, { devices: n });
   }
-  if (p === '/api/me' && M === 'GET') return send(res, 200, { me: { ...pub(me), healthToken: me.health_token, admin: isAdmin(me), shareSummary: me.share_summary !== 0 } });
+  if (p === '/api/me' && M === 'GET') return send(res, 200, { me: { ...pub(me), tz: me.tz, healthToken: me.health_token, admin: isAdmin(me), shareSummary: me.share_summary !== 0 } });
   if (p === '/api/admin/reports' && M === 'GET') {
     if (!isAdmin(me)) throw fail(403, 'Только для администратора');
     const st = url.searchParams.get('status') || 'new';
@@ -1077,6 +1079,10 @@ async function api(req, res, url) {
   }
   if (p === '/api/me' && M === 'PATCH') {
     const b = await json(req, 32_000);
+    if (okTz(b.tz) && Object.keys(b).length === 1) {
+      q('UPDATE users SET tz = ? WHERE id = ?').run(b.tz, me.id);
+      return send(res, 200, { ok: true });
+    }
     const name = b.name != null ? cleanName(b.name) : me.name;
     if (b.name != null && name !== me.name && FAKE_NAME.test(name)) throw fail(400, 'Это имя занято — выберите другое');
     const bio = b.bio != null ? String(b.bio).trim().slice(0, 140) : me.bio;

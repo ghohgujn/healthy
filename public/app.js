@@ -28,7 +28,7 @@
       const acts = (Array.isArray(v.acts) ? v.acts : []).filter(a => a && HFCalc.ACTIVITIES[a.type]).map(a => ({
         id: String(a.id || Math.random().toString(36).slice(2)), type: a.type, level: Math.max(0, Math.min(2, +a.level || 0)),
         min: Math.max(5, Math.min(600, +a.min || 30)) }));
-      days[k] = { meals, ...(v.plan && typeof v.plan === 'object' ? { plan: v.plan } : {}), water: clamp(v.water, 0, 20000), ...(+v.waterAt > 0 ? { waterAt: +v.waterAt } : {}), acts, steps: Math.max(0, Math.min(100000, +v.steps || 0)) };
+      days[k] = { meals, ...(v.plan && typeof v.plan === 'object' ? { plan: v.plan } : {}), water: clamp(v.water, 0, 20000), ...(+v.waterAt > 0 ? { waterAt: +v.waterAt } : {}), acts, steps: Math.max(0, Math.min(100000, +v.steps || 0)), stepsAt: +v.stepsAt || 0 };
     }
     const pr = d.profile && typeof d.profile === 'object' ? d.profile : {};
     const profile = { ...PROFILE0, ...pr, name: String(pr.name || '').slice(0, 30),
@@ -38,7 +38,12 @@
     const health = {};
     if (d.health && typeof d.health === 'object') for (const [k, v] of Object.entries(d.health)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v) health[k] = { steps: +v.steps || 0, active_kcal: +v.active_kcal || 0 };
     const tomb = (Array.isArray(d.tomb) ? d.tomb : []).map(String).slice(-1000);
-    return { settings: { ...DEFAULTS, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) }, days, profile, weights, health, tomb, owner: d.owner || null };
+    const settings = { ...DEFAULTS, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) };
+    for (const k of ['goal', 'p', 'f', 'c', 'glass', 'waterGoal']) {
+      const min = ['p', 'f', 'c'].includes(k) ? 0 : 1;
+      settings[k] = Number.isFinite(+settings[k]) && +settings[k] >= min ? +settings[k] : DEFAULTS[k];
+    }
+    return { settings, days, profile, weights, health, tomb, owner: d.owner || null };
   }
   /* Хранение на телефоне.
      localStorage (~5 МБ на сайт) — только цифры дневника: граммы, КБЖУ, вода, настройки. Это десятки КБ даже за годы.
@@ -46,30 +51,41 @@
      память заканчивалась. В памяти приложения превью на месте (m.thumb), в localStorage вместо него отметка th: 1. */
   const media = (() => {
     let dbp = null, ok = 'indexedDB' in window;
-    const open = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open('hf-media', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const open = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open('hf-media', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('Хранилище занято')); });
     const tx = async (mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction('m', mode), st = t.objectStore('m'), out = fn(st); t.oncomplete = () => res(out?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); };
     return {
       get ok() { return ok; },
       put: (k, v) => tx('readwrite', st => st.put(v, k)).then(() => true).catch(() => { ok = false; return false; }),
+      recent: keys => tx('readonly', st => {
+        const out = {};
+        for (const k of keys) {
+          const req = st.get(k);
+          req.onsuccess = () => { if (req.result) out[k] = req.result; };
+        }
+        return { result: out };
+      }).catch(() => ({})),
       all: () => tx('readonly', st => { const out = {}; const c = st.openCursor(); c.onsuccess = () => { const cur = c.result; if (cur) { out[cur.key] = cur.value; cur.continue(); } }; return { get result() { return out; } }; }).catch(() => ({})),
-      del: k => tx('readwrite', st => st.delete(k)).catch(() => {}),
+      forget: ids => tx('readwrite', st => { for (const id of ids) st.delete('t:' + id); }).catch(() => {}),
       clear: () => tx('readwrite', st => st.clear()).catch(() => {}),
     };
   })();
   const inIdb = new Set();   // что уже лежит в IndexedDB — не переписываем каждый раз
-  let hydrated = false;
+
   try { const raw = localStorage.getItem(KEY); if (raw) db = validDb(JSON.parse(raw)) || db; } catch { /* in-memory */ }
   // подгружаем превью и аватар из IndexedDB и разносим по записям; старые дневники с фото внутри — переносим туда при первом сохранении
-  const hydratedP = media.all().then(all => {
-    const live = new Set();
+  // Дневник показывает неделю, копия использует последние 30 дней. Старые фото читаем только при экспорте.
+  const recentKeys = ['avatar'];
+  for (const d of Object.values(db.days)) for (const m of d.meals) {
+    if (m.th && m.time >= Date.now() - 31 * 864e5) recentKeys.push('t:' + m.id);
+  }
+  const hydratedP = media.recent(recentKeys).then(all => {
     for (const d of Object.values(db.days)) for (const m of d.meals) {
-      const k = 't:' + m.id; live.add(k);
+      const k = 't:' + m.id;
       if (all[k]) { inIdb.add(k); if (!m.thumb) m.thumb = all[k]; m.th = 1; }
     }
     if (all['avatar']) { inIdb.add('avatar'); if (!db.profile.avatar) db.profile.avatar = all['avatar']; }
-    hydrated = true;
-    for (const k of Object.keys(all)) if (k.startsWith('t:') && !live.has(k)) media.del(k);   // удалённые записи — убираем их фото
-    if (inIdb.size) render(); window.HFSocial?.onHydrated?.();
+    if (db.tomb.length) media.forget(db.tomb);
+    if (inIdb.size) render();
     let raw = ''; try { raw = localStorage.getItem(KEY) || ''; } catch {}
     if (raw.length > 400_000 && raw.includes('data:image/')) save(false);   // перенос старого «толстого» дневника
   });
@@ -121,7 +137,7 @@
   /* полноразмерные фото блюд (для ленты в хорошем качестве) — в IndexedDB, не в localStorage */
   const photos = (() => {
     let dbp = null;
-    const open = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open('hf-photos', 1); r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const open = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open('hf-photos', 1); r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('Хранилище занято')); });
     const tx = async (mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction('p', mode), st = t.objectStore('p'), out = fn(st); t.oncomplete = () => res(out?.result); t.onerror = () => rej(t.error); }); };
     return {
       put: (id, data) => tx('readwrite', st => st.put({ data, at: Date.now() }, id)).catch(() => {}),
@@ -155,7 +171,8 @@
       // вода: побеждает последнее изменение (так её можно и уменьшить); у старых записей без отметки — максимум
       if (d.waterAt || rd.waterAt) { if ((rd.waterAt || 0) > (d.waterAt || 0)) { d.water = rd.water; d.waterAt = rd.waterAt; } }
       else d.water = Math.max(d.water, rd.water);
-      d.steps = Math.max(d.steps || 0, rd.steps || 0);
+      if ((rd.stepsAt || 0) > (d.stepsAt || 0)) { d.steps = rd.steps; d.stepsAt = rd.stepsAt; }
+      else if (!d.stepsAt) d.steps = Math.max(d.steps || 0, rd.steps || 0);
     }
     for (const d of Object.values(out.days)) { d.meals = d.meals.filter(m => !tomb.has(m.id)); d.acts = d.acts.filter(a => !tomb.has(a.id)); }
     const wd = new Map(out.weights.map(w => [w.date, w]));
@@ -266,8 +283,8 @@
     box.querySelectorAll('animate, animateTransform').forEach(a => { try { a.beginElementAt(+(a.getAttribute('data-d') || 0)); } catch {} });
   }
   function setWater(ml) {
-    const prev = day(selected).water;
-    if (ml < prev) setTimeout(() => toast(`Вода: ${Math.max(0, Math.round(ml))} мл`, 'Вернуть', () => setWater(prev)), 0);
+    const target = selected, prev = day(target).water;
+    if (ml < prev) setTimeout(() => toast(`Вода: ${Math.max(0, Math.round(ml))} мл`, 'Вернуть', () => { day(target).water = prev; day(target).waterAt = Date.now(); save(); render(); }), 0);
     day(selected).water = Math.max(0, Math.min(10000, Math.round(ml))); day(selected).waterAt = Date.now();
     if (!save()) toast(STORAGE_FULL, null, null, 6000);
     renderWater();
@@ -397,12 +414,10 @@
   }
   // iOS не запоминает разрешение на камеру для сайтов и приложений с экрана «Домой» — спрашивает при
   // каждом запуске. Если доступа сейчас нет, открываем системный выбор «Снять фото / Медиатека»: он работает без всяких запросов.
-  // Решение принимаем синхронно (иначе iOS не даст открыть камеру), поэтому состояние узнаём заранее.
+  // На iPhone системная камера сама выбирает объектив и фокус. Вызов должен быть в обработчике касания.
   const iOSDevice = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  let camPerm = 'unknown';
-  try { navigator.permissions?.query({ name: 'camera' }).then(st => { camPerm = st.state; st.onchange = () => { camPerm = st.state; }; }, () => {}); } catch {}
   async function openCamera() {
-    if (iOSDevice && camPerm !== 'granted') { $('#photoInput').click(); return; }   // системное меню: «Снять фото» или «Медиатека»
+    if (iOSDevice) { $('#photoInput').click(); return; }   // системное меню: «Снять фото» или «Медиатека»
     camEl.classList.remove('shot'); $('#camFrozen').hidden = true; $('#camFallback').hidden = true; $('#camResume').hidden = true;
     $('#camShutter').disabled = true; video.hidden = false; $('.cam-frame').hidden = false;
     $('#camHint').textContent = 'Снимите всю тарелку при хорошем свете, положите рядом вилку';
@@ -475,6 +490,7 @@
     $('#sideShot').hidden = !draft.image || draft.editing || draft.model === 'Вручную';
     $('#sideShot').textContent = draft.side ? 'Заменить фото сбоку' : '+ Фото сбоку для оценки высоты';
     $('#restoreDraft').hidden = $('#returnDraft').hidden = !draft.items.length;
+    $('#manualFail').hidden = $('#manualWait').hidden = !!draft.items.length;
     $('#mealLoading').hidden = state !== 'loading';
     $('#mealError').hidden = state !== 'error';
     $('#mealResult').hidden = state !== 'result';
@@ -533,8 +549,13 @@
       }
       if (my !== reqSeq || d !== draft) return; // stale response
       if (!data.items || !data.items.length) throw new Error(d.image ? 'Не вижу еды на фото. Сфотографируйте тарелку сверху, целиком.' : 'Не нашёл еды в описании. Напишите блюда и примерное количество.');
-      Object.assign(d, { items: data.items, partial: !!data.partial, ai: JSON.parse(JSON.stringify(data.items)), question: data.question || '', options: data.options || [], model: data.model, confidence: data.confidence });
-      if (data.specified) d.lockedMass = data.specified;
+      // Если уточнение меняет состав, оставляем возможность вернуться к ручным правкам.
+      if (d.items.length) {
+        const { previous, ...before } = d;
+        d.previous = before;
+      }
+      Object.assign(d, { resultCaption: d.caption, resultSide: d.side, items: data.items, partial: !!data.partial, ai: JSON.parse(JSON.stringify(data.items)), question: data.question || '', options: data.options || [], model: data.model, confidence: data.confidence });
+      if (!d.weighed) d.lockedMass = data.specified || null;
       if (d.lockedMass) HFCalc.scaleMeal(d.items, d.lockedMass);
       HFCalc.setPortion(d.items, d.portion ||= 1);
       renderDraft(); showState('result'); $('#saveMeal').focus({ preventScroll: true });
@@ -557,8 +578,14 @@
       d.caption = $('#caption').value.trim(); analyze();
     } catch { toast('Не удалось прочитать второй снимок'); }
   };
+  $('#undoAnalysis').onclick = () => {
+    if (!draft.previous) return;
+    draft = draft.previous;
+    $('#caption').value = draft.resultCaption || ''; draft.caption = $('#caption').value;
+    draft.side = draft.resultSide; markChips(); showState('result'); renderDraft();
+  };
   $('#restoreDraft').onclick = $('#returnDraft').onclick = () => {
-    abortAnalysis(); showState('result'); renderDraft();
+    abortAnalysis(); draft.side = draft.resultSide; showState('result'); renderDraft();
   };
   $('#cancelAnalyze').onclick = () => closeDialog(sheet);
   $('#retryBtn').onclick = analyze;
@@ -601,7 +628,7 @@
     if (!(g >= .01 && g <= 5000) || !HFCalc.scaleMeal(draft.items, g * draft.portion, draft.portion)) {
       toast('Укажите вес от 0,01 до 5000 г'); renderTotals(); return;
     }
-    draft.lockedMass = g; renderDraft();
+    draft.weighed = true; draft.lockedMass = g; renderDraft();
   }
   $('#fullGrams').onchange = e => applyMass(decimal(e.target));
   $('#fullGrams').onfocus = e => e.target.select();
@@ -633,7 +660,7 @@
       abortAnalysis();
       const row = { name, grams, g0: grams / (draft.portion || 1), role: it?.role || 'food', fat: 'included', kcal_100: k, p_100: p, f_100: fat, c_100: c };
       if (it) draft.items[index] = row; else draft.items.push(row);
-      draft.name = ''; draft.lockedMass = null;
+      draft.name = ''; draft.weighed = false; draft.lockedMass = null;
       if (!draft.model) { draft.model = 'Вручную'; $('#refine').hidden = true; }
       showState('result'); renderDraft();
     };
@@ -656,6 +683,7 @@
   function renderDraft() {
     $('#mealName').textContent = draft.editing && draft.name ? draft.name : titleOf(draft.items);
     const conf = { low: 'низкая', medium: 'средняя', high: 'высокая' }[draft.confidence] || '';
+    $('#undoAnalysis').hidden = !draft.previous;
     $('#mealMeta').textContent = [draft.model, conf && `уверенность ${conf}`].filter(Boolean).join(' · ');
     $('#confNote').hidden = !(draft.confidence === 'low' && !draft.editing);
     $('#confNote').textContent = draft.partial ? 'Получена только часть ответа. Проверьте состав.' : 'Проверьте вес и состав блюда.';
@@ -689,7 +717,7 @@
       li.querySelector('[data-edit]').onclick = () => editLabel(idx);
       const upd = (g, changed = true) => {
         if (changed && Number.isFinite(g)) {
-          it.grams = Math.max(0, Math.min(5000, g)); it.g0 = it.grams / (draft.portion || 1); draft.lockedMass = null;
+          it.grams = Math.max(0, Math.min(5000, g)); it.g0 = it.grams / (draft.portion || 1); draft.lockedMass = null; draft.weighed = false;
         }
         input.value = fmtGrams(it.grams);
         li.querySelector('.ikcal').textContent = `${r0(itemTotals(it).kcal)} ккал`;
@@ -703,7 +731,7 @@
       fb?.addEventListener('click', () => { it.fat = FAT_NEXT[it.fat]; upd(it.grams); });
       li.querySelector('[data-del]').onclick = () => {
         const current = draft;
-        const [removed] = draft.items.splice(idx, 1); draft.lockedMass = null; draft.name = ''; renderDraft();
+        const [removed] = draft.items.splice(idx, 1); draft.lockedMass = null; draft.weighed = false; draft.name = ''; renderDraft();
         toast(`Убрано: ${removed.name}`, 'Вернуть', () => { if (current !== draft) return; draft.items.splice(idx, 0, removed); renderDraft(); });
       };
       ul.appendChild(li);
@@ -723,6 +751,7 @@
     const grams = draft.items.reduce((a, i) => a + i.grams, 0);
     $('#fullGrams').value = fmtGrams(grams / (draft.portion || 1));
     $('#massHint').textContent = draft.lockedMass ? 'Вес задан вручную' : draft.model === 'Вручную' ? 'По вашим данным' : 'Оценка · исправьте по весам';
+    $('#scaleNote').hidden = draft.items.length < 2;
     $('#portionLbl').textContent = 'Съедено · ' + fmtGrams(grams) + ' г';
     $('#shareMeal').disabled = $('#saveMeal').disabled = !grams;
     const t = mealTotals(draft.items);
@@ -748,7 +777,8 @@
     if (draft.editing) {
       const m = day(draft.day).meals.find(x => x.id === draft.id);
       if (!m) { toast('Запись уже удалена'); return null; }
-      if (m) { m.name = draft.name || titleOf(draft.items); m.items = draft.items.map(i => ({ ...i })); m.portion = draft.portion || 1; m.upd = Date.now(); }
+      m.name = draft.name || titleOf(draft.items); m.items = draft.items.map(i => ({ ...i }));
+      m.portion = draft.portion || 1; m.upd = Date.now();
       const ok = save(); closeDialog(sheet); render();
       if (!quiet) toast(ok ? 'Сохранено' : STORAGE_FULL, null, null, ok ? 2200 : 6000);
       return ok ? { meal: m, isNew: false } : null;
@@ -780,9 +810,9 @@
     sheetMode(true); renderDraft(); showState('result'); openDialog(sheet, '#saveMeal');
   }
   $('#deleteMeal').onclick = () => {
-    const d = day(draft.day), idx = d.meals.findIndex(x => x.id === draft.id); if (idx < 0) return;
+    const target = draft.day, d = day(target), idx = d.meals.findIndex(x => x.id === draft.id); if (idx < 0) return;
     const [removed] = d.meals.splice(idx, 1); bury(removed.id); save(); closeDialog(sheet); render();
-    toast('Приём пищи удалён', 'Вернуть', () => { d.meals.splice(idx, 0, removed); unbury(removed.id); save(); render(); });
+    toast('Приём пищи удалён', 'Вернуть', () => { day(target).meals.splice(idx, 0, removed); unbury(removed.id); save(); render(); });
   };
 
   /* ---------- water ---------- */
@@ -802,6 +832,7 @@
   $('#editGoal').onclick = () => profilePage('params');
   $('#stepCard').onclick = () => profilePage('progress');
   $('#savePurpose').onclick = () => {
+    delete $('#purpose').dataset.dirty;
     db.profile.purpose = $('#purpose').value.trim().slice(0, 90);
     db.settings.updated = Date.now();
     toast(save() ? 'Цель сохранена' : STORAGE_FULL); render();
@@ -823,7 +854,6 @@
     if (document.activeElement !== $('#purpose') && !$('#purpose').dataset.dirty) $('#purpose').value = db.profile.purpose || '';
   }
   $('#purpose').oninput = () => { $('#purpose').dataset.dirty = '1'; };
-  $('#savePurpose').addEventListener('click', () => { delete $('#purpose').dataset.dirty; });
   $('#setupBanner').onclick = () => window.HFOnboarding ? window.HFOnboarding.open() : showTab('profile');
   for (const [id, k] of Object.entries(numFields)) {
     $('#' + id).addEventListener('change', e => {
@@ -836,8 +866,13 @@
   }
   document.querySelectorAll('input[name="model"]').forEach(r => r.addEventListener('change', () => { db.settings.model = r.value; save(); }));
 
-  $('#exportBtn').onclick = () => {
-    const blob = new Blob([JSON.stringify(db)], { type: 'application/json' });
+  $('#exportBtn').onclick = async () => {
+    const current = db;
+    const all = await media.all();
+    if (current !== db) return toast('Дневник обновился. Повторите экспорт.');
+    const copy = validDb(current);
+    for (const d of Object.values(copy.days)) for (const m of d.meals) if (m.th && !m.thumb) m.thumb = all['t:' + m.id] || '';
+    const blob = new Blob([JSON.stringify(copy)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `healthy-fit-${today()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -868,6 +903,7 @@
   let tab = 'today';
   const tabTrail = [];   // история вкладок для «назад»
   function showTab(name, fromBack) {
+    if (!['today', 'activity', 'feed', 'chats', 'profile'].includes(name)) return;
     if (!fromBack && name !== tab) { tabTrail.push(tab); if (tabTrail.length > 20) tabTrail.shift(); }
     tab = name;
     for (const t of ['today', 'activity', 'feed', 'chats', 'profile']) $('#tab-' + t).hidden = t !== name;
@@ -936,7 +972,7 @@
       const d = new Date(y, m, 1 - shift + i), k = keyOf(d);
       if (i >= 35 && d.getMonth() !== m) break;
       const acts = db.days[k]?.acts || [];
-      const kcal = acts.length ? acts.reduce((a, x) => a + HFCalc.activityKcal(x.type, x.level, x.min, db.profile.weight || 75), 0) : 0;
+      const kcal = acts.length ? acts.reduce((a, x) => a + HFCalc.activityKcal(x.type, x.level, x.min, db.days[k]?.plan?.weight || db.profile.weight || 75), 0) : 0;
       if (d.getMonth() === m && acts.length) { monthDays++; monthKcal += kcal; monthMin += acts.reduce((a, x) => a + x.min, 0); }
       const b = document.createElement('button');
       b.className = 'cday' + (d.getMonth() !== m ? ' out' : '') + (k > t ? ' future' : '') + (acts.length ? ' done' + (kcal >= 300 ? ' lvl2' : '') : '') + (k === t ? ' today' : '');
@@ -957,7 +993,7 @@
     dayObj.acts.forEach(a => {
       const def = HFCalc.ACTIVITIES[a.type], li = document.createElement('li'), b = document.createElement('button');
       b.className = 'act-item';
-      b.innerHTML = `<span class="act-ico"><svg><use href="#${ACT_ICON[a.type] || 'i-flame'}"/></svg></span><span><b></b><small>${HFCalc.INTENSITY[a.level]} · ${a.min} мин</small></span><span class="act-kcal">≈${HFCalc.activityKcal(a.type, a.level, a.min, db.profile.weight || 75)} ккал</span>`;
+      b.innerHTML = `<span class="act-ico"><svg><use href="#${ACT_ICON[a.type] || 'i-flame'}"/></svg></span><span><b></b><small>${HFCalc.INTENSITY[a.level]} · ${a.min} мин</small></span><span class="act-kcal">≈${HFCalc.activityKcal(a.type, a.level, a.min, dayObj.plan?.weight || db.profile.weight || 75)} ккал</span>`;
       b.querySelector('b').textContent = def.label;
       b.onclick = () => openAct(a);
       li.appendChild(b); list.appendChild(li);
@@ -965,13 +1001,13 @@
     const hd = (db.health || {})[actDay] || {};
     const st = $('#stepsInput'); if (document.activeElement !== st) { st.value = dayObj.steps || ''; st.placeholder = hd.steps ? String(hd.steps) : '0'; }
     const stepsUsed = dayObj.steps || hd.steps || 0;
-    $('#stepsKcal').textContent = (stepsUsed ? `≈${HFCalc.stepsKcal(stepsUsed, db.profile.weight || 75)} ккал` : 'не учтены') + (hd.active_kcal ? ` · «Здоровье»: ${Math.round(hd.active_kcal)} ккал активности` : hd.steps && !dayObj.steps ? ' · из «Здоровья»' : '');
+    $('#stepsKcal').textContent = (stepsUsed ? `≈${HFCalc.stepsKcal(stepsUsed, dayObj.plan?.weight || db.profile.weight || 75)} ккал` : 'не учтены') + (hd.active_kcal ? ` · «Здоровье»: ${Math.round(hd.active_kcal)} ккал активности` : hd.steps && !dayObj.steps ? ' · из «Здоровья»' : '');
   }
   $('#calPrev').onclick = () => { calMonth.setMonth(calMonth.getMonth() - 1); renderActivity(); };
   $('#calNext').onclick = () => { const n = new Date(calMonth); n.setMonth(n.getMonth() + 1); if (n <= new Date()) { calMonth = n; renderActivity(); } };
   $('#stepsInput').addEventListener('change', e => {
     const v = Math.max(0, Math.min(100000, Math.round(+e.target.value || 0)));
-    day(actDay).steps = v; save(); render();
+    day(actDay).steps = v; day(actDay).stepsAt = Date.now(); save(); render();
   });
 
   // activity sheet
@@ -1162,9 +1198,9 @@
      • вес: тренд, изменение за период и путь до цели. */
   let statDays = 7;
   function periodStats(n) {
-    const now = new Date(), s = db.settings, rows = [];
+    const now = new Date(), rows = [];
     for (let i = n - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = keyOf(d), dd = db.days[k];
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = keyOf(d);
       const t = statsOf(k);
       rows.push({ ...t, k, d, logged: t.meals > 0, acts: t.workouts, act: t.bonus, today: i === 0 });
     }
@@ -1193,7 +1229,7 @@
     let tone = norm >= 0.7 ? 'good' : norm >= 0.4 ? 'mid' : 'low';
     const title = norm >= 0.7 ? 'Отличный темп — так держать' : norm >= 0.4 ? 'Хорошо идёте, есть куда расти' : 'Записи помогают увидеть привычки';
     if (st.done) parts.push(`${st.inNorm} из ${st.done} ${plural(st.done, 'дня', 'дней', 'дней')} в норме калорий`);
-    if (st.wDelta !== null) parts.push(`по весам ${sgn(st.wDelta)} кг`);
+    if (st.wDelta !== null) parts.push(`тренд веса ${sgn(st.wDelta)} кг`);
     if (st.protein && st.protein < 80) parts.push(`в записях в среднем ${st.protein}% цели по белку`);
     if (st.logged < st.n * 0.6) parts.push(`записаны ${st.logged} из ${st.n} дней`);
     return { tone, title, text: parts.join(' · ') + '.' };
@@ -1234,7 +1270,7 @@
     const box = $('#wChart'), pts = HFCalc.weightTrend(db.weights.slice(-120)).filter(x => x.date >= from && x.date <= today());
     if (pts.length < 2) { box.innerHTML = `<p class="wchart-empty">Для графика нужны два измерения за выбранный период.</p>`; return; }
     const W = 320, H = 150, pl = 30, pr = 8, pt = 10, pb = 20;
-    const vals = pts.flatMap(p => [p.kg, p.trend]).concat(db.profile.target ? [db.profile.target] : []);
+    const vals = pts.flatMap(p => [p.kg, p.trend]);
     let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5); if (hi - lo < 2) { hi += 1; lo -= 1; }
     const t0 = Date.parse(pts[0].date), t1 = Date.parse(pts[pts.length - 1].date) || t0 + 1;
     const x = d => pl + (Date.parse(d) - t0) / Math.max(1, t1 - t0) * (W - pl - pr), y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
@@ -1630,7 +1666,11 @@
   /* ---------- day rollover ---------- */
   function rollDay() {
     const t = today();
-    if (t !== lastToday) { if (selected === lastToday) selected = t; lastToday = t; return true; }
+    if (t !== lastToday) {
+      if (actDay === lastToday) { actDay = t; calMonth = new Date(t.slice(0,7) + '-01T12:00'); }
+      if (selected === lastToday) selected = t;
+      lastToday = t; return true;
+    }
     return false;
   }
   setInterval(() => { if (rollDay()) render(); }, 60000);
