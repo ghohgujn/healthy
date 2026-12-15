@@ -7,6 +7,7 @@
   const DEMO = !!(window.KBJU_CONFIG && window.KBJU_CONFIG.demo);
 
   let justReg = false;   // аккаунт создан только что, в этом окне — дружба по ссылке без лишнего вопроса
+  let fitUser = null;   // советник Фит — чат с ним можно открыть, даже если он ещё ничего не писал
   let me = null, friends = [], incoming = [], sent = [], chats = [], tab = 'today';
 
   // В превью без сервера подключается внешняя заглушка (demo/mock-api.js); в проекте её нет.
@@ -37,7 +38,8 @@
   }
   // фото (data:URL) → сервер JSON-ом: работает одинаково во всех браузерах
   const uploadImage = dataUrl => api('/api/media', { method: 'POST', body: { data: dataUrl } });
-  const BOT_AVA = '<svg aria-hidden="true"><use href="#i-spark"/></svg>';
+  const BOT_AVA = '<img src="/img/fit-face.webp" alt="" draggable="false">';
+  const FIT_SUB = 'ИИ-советник · отвечает по вашему дневнику', FIT_PH = 'Спросите Фита или нажмите 🎤';
   const ava = (el, u) => {
     el.classList.toggle('bot-ava', !!u?.bot);
     if (u?.bot) { el.style.backgroundImage = ''; el.innerHTML = BOT_AVA; return el; }
@@ -60,7 +62,7 @@
   /* ================= account ================= */
   async function boot() {
     if (DEMO) { try { me = (await api('/api/me')).me; } catch { me = null; } if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(); HF.render(); } renderAuth(); renderAccountCard(); renderHealthCard(); if (me) refreshSocial(); return; }
-    try { me = (await api('/api/me')).me; } catch { me = null; }
+    try { const r = await api('/api/me'); me = r.me; fitUser = r.fit ? { ...r.fit, username: '', avatar: '' } : null; } catch { me = null; }
     // имя из аккаунта, если в профиле на телефоне его ещё нет
     if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(); HF.render(); }
     renderAuth(); renderAccountCard(); renderHealthCard();
@@ -469,14 +471,14 @@
   let peer = null, lastId = 0, chatPoll = null, peerRead = 0;
   async function openChat(u) {
     peer = u; lastId = 0; peerRead = 0; setReplyMsg(null);
-    ava($('#chatAva'), u); $('#chatName').textContent = u.name; $('#chatSub').textContent = u.bot ? 'Итоги дня каждый вечер · советы' : '@' + u.username; $('#flameBanner').hidden = true;
+    ava($('#chatAva'), u); $('#chatName').textContent = u.name; $('#chatSub').textContent = u.bot ? FIT_SUB : '@' + u.username; $('#msgInput').placeholder = u.bot ? FIT_PH : 'Сообщение'; $('#flameBanner').hidden = true;
     chatEl.classList.toggle('is-bot', !!u.bot); $('#chatMore').hidden = !!u.bot;
     $('#msgs').innerHTML = ''; delete $('#msgs').dataset.day; $('#msgInput').value = ''; updateSendBtn();
     HF.openDialog(chatEl, '#chatBack');   // без автофокуса: сначала читаем переписку, клавиатура — по нажатию на поле
     await loadMsgs();
     clearInterval(chatPoll); chatPoll = setInterval(() => { if (!document.hidden) loadMsgs(); }, 3000);
   }
-  function closeChat() { setReplyMsg(null); clearInterval(chatPoll); if (R) recFinish(false); HF.closeDialog(chatEl); peer = null; refreshSocial(); }
+  function closeChat() { setReplyMsg(null); clearInterval(chatPoll); if (R) recFinish(false); if (dict) { dict.skip = true; HF.abortDictation?.(); } HF.closeDialog(chatEl); peer = null; refreshSocial(); }
   // «Назад» из чата (кнопка, свайп, жест Safari) — всегда на вкладку «Чаты», а не в окно, из которого пришли
   function leaveChat() { if (pendingAsk) { pendingAsk = false; maybeAskPush('message', 700); } closeChat(); HF.closeOverlays(); if (!document.querySelector('#tab-chats:not([hidden])')) HF.showTab('chats'); }
   $('#chatBack').onclick = leaveChat; chatEl._back = leaveChat;
@@ -553,6 +555,12 @@
       const pEl = li.querySelector('p'); pEl.innerHTML = esc(m.body).replace(/https?:\/\/[^\s<]+[^\s<.,:;!?)»"']/g, u => `<a class="msg-link" href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
       pEl.insertAdjacentHTML('beforeend', '<span class="meta-sp" aria-hidden="true"></span>');
       if (/^\p{Extended_Pictographic}{1,3}$/u.test(m.body.trim())) li.classList.add('emoji-only');
+      if (!mine && peer?.bot && window.speechSynthesis) {
+        const say = document.createElement('button'); say.type = 'button'; say.className = 'msg-say'; say.setAttribute('aria-label', 'Прослушать ответ Фита');
+        say.innerHTML = '<svg aria-hidden="true"><use href="#i-sound"/></svg><span>Прослушать</span>';
+        say.onclick = () => speak(m.body, say);
+        li.querySelector('.bubble').append(say);
+      }
     }
     else if (m.kind === 'meal' || m.kind === 'post') {
       // карточка вложения на своей «бумаге», подпись — отдельной строкой в цвете пузыря, как в Telegram
@@ -679,7 +687,8 @@
   function updateSendBtn() {
     const has = $('#msgInput').value.trim().length > 0;
     if (R) return;
-    sendBtn.innerHTML = `<svg><use href="#${has ? 'i-send' : recMode === 'video' ? 'i-circle' : 'i-mic'}"/></svg>`;
+    sendBtn.innerHTML = `<svg><use href="#${has ? 'i-send' : peer?.bot || recMode !== 'video' ? 'i-mic' : 'i-circle'}"/></svg>`;
+    if (peer?.bot && !has) { sendBtn.setAttribute('aria-label', 'Спросить голосом'); return; }
     sendBtn.setAttribute('aria-label', has ? 'Отправить' : recMode === 'video'
       ? 'Видеосообщение: удерживайте, чтобы записать; нажмите, чтобы переключить на голосовое'
       : 'Голосовое: удерживайте, чтобы записать; нажмите, чтобы переключить на кружок');
@@ -687,9 +696,53 @@
   $('#msgInput').addEventListener('input', updateSendBtn);
   $('#msgInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendText(); } });
   async function sendText() {
-    const text = $('#msgInput').value.trim(); if (!text) return;
+    if (dict) { dict.skip = true; HF.abortDictation?.(); }   // отправили руками во время диктовки — распознавание больше ничего не дошлёт
+    const text = $('#msgInput').value.trim(); if (!text || (fitWaiting && peer?.bot)) return;
     $('#msgInput').value = ''; updateSendBtn();
-    if (!(await sendMsg({ kind: 'text', body: text }))) { $('#msgInput').value = text; updateSendBtn(); }
+    if (!(await sendMsg({ kind: 'text', body: text }))) { $('#msgInput').value = text; updateSendBtn(); return; }
+    if (peer?.bot) fitAnswer(text, lastId);
+  }
+  // Фит отвечает по дневнику: телефон отправляет советнику свежую сводку дня, ответ ложится сообщением в переписку
+  let fitWaiting = false, dict = null;
+  async function fitAnswer(text, msgId) {
+    const who = peer; fitWaiting = true;
+    $('#msgs .fit-typing')?.remove();
+    const tl = document.createElement('li'); tl.className = 'msg theirs fit-typing';
+    tl.innerHTML = '<div class="bubble adv-typing" role="status"><i></i><i></i><i></i><span class="sr-only">Фит печатает…</span></div>';
+    $('#msgs').append(tl); $('#chatScroll').scrollTop = $('#chatScroll').scrollHeight;
+    $('#chatSub').textContent = 'печатает…';
+    try {
+      const facts = window.HFAdvisor?.todayFacts?.() || {};
+      const r = await api('/api/advice', { method: 'POST', body: { scope: 'today', facts, ask: text, chat: true, msgId } });
+      if (peer === who && r.message) { tl.remove(); appendMsg(r.message); lastId = Math.max(lastId, r.message.id); $('#chatScroll').scrollTop = $('#chatScroll').scrollHeight; try { navigator.vibrate?.(10); } catch {} }
+    } catch (e) { HF.toast(e.message || 'Фит сейчас не отвечает — попробуйте через минуту'); }
+    tl.remove(); fitWaiting = false; if (peer === who) $('#chatSub').textContent = FIT_SUB;
+  }
+  // голос Фита: системный синтез речи телефона, по-русски
+  let sayBtn = null;
+  function speak(text, btn) {
+    const ss = window.speechSynthesis; if (!ss) return;
+    const was = sayBtn; ss.cancel(); was?.classList.remove('on'); sayBtn = null;
+    if (was === btn) return;   // повторное нажатие — стоп
+    const u = new SpeechSynthesisUtterance(String(text).replace(/[\p{Extended_Pictographic}•]/gu, '').replace(/\n+/g, '. '));
+    u.lang = 'ru-RU'; u.rate = 1.04; u.pitch = 1.08;
+    const ru = ss.getVoices().filter(v => /^ru/i.test(v.lang)); u.voice = ru.find(v => /milena|katya|yandex|google/i.test(v.name)) || ru[0] || null;
+    u.onend = u.onerror = () => { btn.classList.remove('on'); if (sayBtn === btn) sayBtn = null; };
+    sayBtn = btn; btn.classList.add('on'); ss.speak(u);
+  }
+  // в чате с Фитом кнопка микрофона не пишет аудио, а превращает речь в текст и сразу отправляет вопрос
+  function fitDictate() {
+    if (!HF.dictate || fitWaiting) return;
+    const d = dict = { who: peer, skip: false };
+    HF.dictate($('#msgInput'), { onState: on => {
+      sendBtn.classList.toggle('dictating', on); $('#composer').classList.toggle('dictating', on);
+      $('#msgInput').placeholder = on ? 'Говорите — я слушаю…' : FIT_PH;
+      if (on) return;
+      if (dict === d) dict = null;
+      updateSendBtn();
+      // отправляем только туда, где начинали говорить, и только если человек не отправил/не закрыл сам
+      if (!d.skip && peer === d.who && d.who?.bot && $('#msgInput').value.trim().length > 1) sendText();
+    } });
   }
   function toggleMode() {
     recMode = recMode === 'voice' ? 'video' : 'voice';
@@ -725,14 +778,14 @@
     recFinish(!R.cancelArmed);
   }
   sendBtn.addEventListener('pointerdown', e => {
-    if ($('#msgInput').value.trim()) return;           // с текстом работает обычный click
+    if ($('#msgInput').value.trim() || peer?.bot) return;           // с текстом (и в чате с Фитом) работает обычный click
     e.preventDefault(); try { sendBtn.setPointerCapture?.(e.pointerId); } catch {} pressStart(e.clientX, e.clientY);
   });
   sendBtn.addEventListener('pointermove', e => pressMove(e.clientX, e.clientY));
   sendBtn.addEventListener('pointerup', pressEnd);
   sendBtn.addEventListener('pointercancel', () => { if (press) { clearTimeout(press.timer); if (press.held && R && !R.locked) recFinish(false); press = null; } });
   sendBtn.addEventListener('contextmenu', e => e.preventDefault());
-  sendBtn.addEventListener('click', e => { if ($('#msgInput').value.trim()) sendText(); else if (e.detail === 0 && !press) toggleMode(); });
+  sendBtn.addEventListener('click', e => { if (sendBtn.classList.contains('dictating')) { HF.dictate?.($('#msgInput')); return; } if ($('#msgInput').value.trim()) sendText(); else if (peer?.bot) fitDictate(); else if (e.detail === 0 && !press) toggleMode(); });
   // клавиатура: пробел — удержание (запись), Enter — переключение / отправка
   sendBtn.addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat && !$('#msgInput').value.trim()) { e.preventDefault(); pressStart(0, 0); } });
   sendBtn.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); pressEnd(); } });
@@ -1090,7 +1143,8 @@
   const BLOB = 'M100 28c14 0 18 22 32 20s24-16 34-4-8 26 0 38 26 10 24 26-22 12-26 26 10 30-4 38-24-10-38-4-18 30-34 30-18-24-32-28-30 12-38 0 8-26-2-38-30-8-28-24 22-14 26-28-12-28 0-38 24 6 36 0 20-34 50-34z';
   // полёт по дуге: из точки a в точку b, с вращением и «сплющиванием» перед ударом
   function flyTomato(a, b, size, ms) {
-    const t = document.createElement('div'); t.className = 'tmt'; t.textContent = '🍅'; t.style.fontSize = size + 'px';
+    const t = document.createElement('div'); t.className = 'tmt'; t.style.fontSize = size + 'px';
+    t.innerHTML = `<img src="/img/tomato.webp" alt="" width="${size}" height="${size}" draggable="false">`; t.firstChild.onerror = () => { t.textContent = '🍅'; };
     document.body.appendChild(t);
     const dx = b.x - a.x, dy = b.y - a.y, lift = Math.max(120, Math.abs(dx) * 0.5 + 80), N = 14, frames = [];
     for (let i = 0; i <= N; i++) {
@@ -1203,12 +1257,16 @@
   async function route(href) {
     if (!me) return;
     const u = new URL(href || location.href, location.origin), p = u.searchParams;
-    if (![...p.keys()].some(k => ['chat', 'user', 'post', 'tab', 'health'].includes(k))) return;
+    if (![...p.keys()].some(k => ['chat', 'user', 'post', 'tab', 'health', 'voice', 'fit'].includes(k))) return;
     try { history.replaceState(null, '', '/'); } catch {}
     try {
       if (p.get('health') === 'sync') { const ran = +(lsGet('hf.hcRun') || 0) || Date.now() - 120e3; lsSet('hf.hcRun', '0'); setTimeout(() => afterSync(false, ran), 800); }
       if (p.get('health') === 'error') { lsSet('hf.hcRun', '0'); HF.toast(`Не удалось запустить команду «${SC_NAME}». Нажмите «Добавить» ещё раз и не меняйте её название.`, 'Открыть', openHealth, 8000); }
       if (p.get('tab')) HF.showTab(p.get('tab'));
+      // напоминание Фита «наговорите голосом» — сразу открываем запись еды голосом
+      if (p.get('voice')) { HF.showTab('today'); HF.closeOverlays?.(); setTimeout(() => HF.openVoice?.('', true), 350); }
+      const fit = p.get('fit') && (chats.find(c => c.peer.bot)?.peer || fitUser);
+      if (fit) { HF.showTab('chats'); if (!(peer?.bot && !chatEl.hidden)) { if (!chatEl.hidden) closeChat(); openChat(fit); } }
       if (p.get('chat')) {
         const id = +p.get('chat'); HF.showTab('chats');
         const f = friends.find(x => x.id === id) || (await api(`/api/users/${id}`)).user;
@@ -1261,7 +1319,7 @@
   $('#chatAva').onclick = $('#chatName').onclick = () => { if (peer && !peer.bot) window.HFPosts?.openUser(peer.id); };
   window.HFSocial = {
     onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { renderAccountCard(); renderHealthCard(); renderPushUI(); loadPrefs(); } if (name === 'activity') renderHealthCard(); },
-    onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial, throwTomato, splat,
+    onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial, throwTomato, splat, route,
     get friends() { return friends; },
     get me() { return me; },
     get justRegistered() { return justReg; },

@@ -30,13 +30,33 @@ test('не напоминает, если обед уже записан, есл
 });
 
 test('вода: напоминает, только если отстаёт от нормы и давно не отмечал', () => {
-  const now = at('2026-12-16', 11, 40);
-  assert.equal(dueReminder({ ...base, prefs: { ...prefs, meals: false }, minute: 700, now, day: { water: 250 }, sent: () => false }).kind, 'water0');
-  assert.equal(dueReminder({ ...base, prefs: { ...prefs, meals: false }, minute: 700, now, day: { water: 800 }, sent: () => false }), null);
-  assert.equal(dueReminder({ ...base, prefs: { ...prefs, meals: false }, minute: 700, now, day: { water: 250, waterAt: now - 20 * 60_000 }, sent: () => false }), null);
+  const now = at('2026-12-16', 12, 40), w = { ...base, prefs: { ...prefs, meals: false }, minute: 760, now, sent: () => false };
+  assert.equal(dueReminder({ ...w, day: { water: 250 } }).kind, 'water1');   // 12:30 — к этому часу 30% нормы
+  assert.equal(dueReminder({ ...w, day: { water: 800 } }), null);
+  assert.equal(dueReminder({ ...w, day: { water: 250, waterAt: now - 20 * 60_000 } }), null);
 });
 
 test('выключенные напоминания не приходят', () => {
   const now = at('2026-12-16', 14, 20);
   assert.equal(dueReminder({ ...base, prefs: { ...prefs, meals: false, water: false }, minute: 860, now, day: {}, sent: () => false }), null);
+});
+
+test('приём так и не записан — через полтора часа Фит предлагает голос, один раз', () => {
+  const now = at('2026-12-16', 15, 50);
+  const day = { meals: [{ time: at('2026-12-16', 9, 0) }] };
+  // обед по умолчанию 13:30 → напоминание 14:15, голосом — 15:45
+  const r = dueReminder({ ...base, minute: 950, now, day, sent: k => k === 'meal1' });
+  assert.equal(r.kind, 'nudge1'); assert.equal(r.voice, true);
+  assert.equal(dueReminder({ ...base, minute: 950, now, day, sent: k => k === 'meal1' || k === 'nudge1' }), null);
+  assert.equal(dueReminder({ ...base, minute: 950, now, day, sent: () => false }), null);   // первого напоминания не было — не догоняем
+});
+
+test('вечером почти пустой день — «наговорите весь день»', () => {
+  const now = at('2026-12-16', 21, 20), w = { ...base, prefs: { ...prefs, water: false }, minute: 1280, now };
+  const one = { meals: [{ time: at('2026-12-16', 9, 0) }] };
+  assert.equal(dueReminder({ ...w, day: one, sent: k => k !== 'evening' }).kind, 'evening');   // про ужин писали больше часа назад
+  assert.equal(dueReminder({ ...w, day: one, sent: () => true }), null);                         // уже отправляли
+  assert.equal(dueReminder({ ...w, day: { meals: [...one.meals, { time: at('2026-12-16', 14, 0) }] }, sent: k => k !== 'evening' }), null);
+  // ужин обычно в 20:00 → напоминание в 20:45, «день пустой» в 21:20 было бы через 35 минут — не шлём
+  assert.equal(dueReminder({ ...w, usual: [540, 810, 1200], day: one, sent: k => k !== 'evening' }), null);
 });

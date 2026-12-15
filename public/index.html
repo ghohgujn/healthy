@@ -74,6 +74,7 @@
     <symbol id="i-user-plus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="8.5" r="4"/><path d="M3 20c1.1-3.6 3.8-5.5 7-5.5 1.4 0 2.7.3 3.8 1"/><path d="M18.5 13.5v6M15.5 16.5h6"/></g></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M13 5l7 6.5-7 6.5v-4C8 14 5.5 15.5 4 19c.5-5.5 3.5-9 9-10z" fill="currentColor"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 18.5V7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H8.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></g></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></g></symbol>
     <symbol id="i-circle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></g></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor"/></symbol>
@@ -120,7 +121,7 @@
         </div>
         <svg class="ring ring-lg" viewBox="0 0 120 120" aria-hidden="true">
           <circle class="ring-bg" cx="60" cy="60" r="50"/>
-          <circle class="ring-fg" id="calRing" cx="60" cy="60" r="50" style="--c: var(--color-ink)"/>
+          <circle class="ring-fg" id="calRing" cx="60" cy="60" r="50" style="--c: var(--color-primary)"/>
         </svg>
       </section>
 
@@ -152,6 +153,7 @@
           <button class="day-share" id="shareDay" hidden><svg aria-hidden="true"><use href="#i-grid"/></svg>Выложить день</button></div>
         <ul class="meal-list" id="mealList"></ul>
         <div class="empty" id="mealsEmpty">
+          <img class="empty-art" src="/img/plate-empty.webp" alt="" width="120" height="120" onerror="this.remove()">
           <p class="empty-title">Пока пусто</p>
           <p class="sub">Нажмите на камеру внизу и сфотографируйте тарелку — посчитаем граммы и КБЖУ.</p>
         </div>
@@ -438,7 +440,7 @@
     <div class="scrim" data-close></div>
     <section class="sheet voice-sheet" role="dialog" aria-modal="true" aria-labelledby="vsTitle">
       <div class="sheet-head">
-        <h2 class="h2" id="vsTitle">Расскажите, что съели</h2>
+        <h2 class="h2 vs-title" id="vsTitle"><img class="vs-fit" src="/img/fit-mic.webp" alt="" width="44" height="44" onerror="this.remove()">Расскажите, что съели</h2>
         <button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button>
       </div>
       <div class="sheet-body vs-body">
@@ -541,7 +543,7 @@
       <div class="mr-body"><b id="msgReplyName"></b><span id="msgReplyText"></span></div>
       <button class="icon-btn" id="msgReplyX" aria-label="Отменить ответ"><svg><use href="#i-x"/></svg></button>
     </div>
-    <p class="bot-note" id="botNote">Помощник пишет сам: утром — итоги вчерашнего дня и совет, по понедельникам — итоги недели. Отвечать не нужно 🙂</p>
+    <p class="bot-note" id="botNote">Фит знает ваш дневник: спросите, что съесть на ужин, можно ли сладкое или как добрать белок. Нажмите 🎤 и спросите голосом.</p>
     <div class="composer" id="composer">
       <button class="cmp-btn" id="recTrash" aria-label="Отменить запись" hidden><svg><use href="#i-trash"/></svg></button>
       <input class="cmp-input" id="msgInput" placeholder="Сообщение" maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Сообщение">

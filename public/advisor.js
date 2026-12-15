@@ -86,6 +86,25 @@
   const MASCOT = `<svg class="fit" viewBox="0 0 64 64" aria-hidden="true"><path class="fit-leaf" d="M33 10c2-6 9-8 14-6-1 6-7 10-14 8z"/><path class="fit-stem" d="M32 14c0-3 1-5 2-6"/>
     <ellipse class="fit-body" cx="32" cy="38" rx="22" ry="21"/><ellipse class="fit-cheek" cx="19" cy="43" rx="4" ry="2.6"/><ellipse class="fit-cheek" cx="45" cy="43" rx="4" ry="2.6"/>
     <g class="fit-eyes"><ellipse cx="24" cy="35" rx="3.2" ry="4"/><ellipse cx="40" cy="35" rx="3.2" ry="4"/></g><path class="fit-mouth" d="M26 45q6 5 12 0"/></svg>`;
+  const FIT_IMG = { idle: '/img/fit-idle.webp', think: '/img/fit-think.webp', happy: '/img/fit-happy.webp', sleep: '/img/fit-sleep.webp' };
+  const fitPic = state => `<img class="fit fit-pic" src="${FIT_IMG[state]}" alt="" draggable="false" onerror="this.replaceWith(document.createRange().createContextualFragment(window.HFAdvisor.MASCOT))">`;
+  // разговор за день: вопросы и ответы, чтобы Фит помнил контекст и можно было пролистать беседу
+  const threadKey = scope => 'hf.advice.thread.' + scope;
+  const getThread = scope => { try { const t = JSON.parse(localStorage.getItem(threadKey(scope)) || 'null'); return t && (scope === 'month' || t.day === HF.today()) ? t.list : []; } catch { return []; } };
+  const pushThread = (scope, ask, r) => { const list = [...getThread(scope), { ask, r }].slice(-6); try { localStorage.setItem(threadKey(scope), JSON.stringify({ day: HF.today(), list })); } catch {} };
+  // голос Фита — системный синтез речи
+  let sayBtn = null;
+  function speak(text, btn) {
+    const ss = window.speechSynthesis; if (!ss) return;
+    const was = sayBtn; ss.cancel(); was?.classList.remove('on'); sayBtn = null;
+    if (was === btn) return;
+    const u = new SpeechSynthesisUtterance(String(text).replace(/[\p{Extended_Pictographic}•]/gu, '').replace(/\n+/g, '. '));
+    u.lang = 'ru-RU'; u.rate = 1.04; u.pitch = 1.08;
+    const ru = ss.getVoices().filter(v => /^ru/i.test(v.lang)); u.voice = ru.find(v => /milena|katya|yandex|google/i.test(v.name)) || ru[0] || null;
+    u.onend = u.onerror = () => { btn.classList.remove('on'); if (sayBtn === btn) sayBtn = null; };
+    sayBtn = btn; btn.classList.add('on'); ss.speak(u);
+  }
+  const sayText = r => [r.summary, r.meal ? `На ${r.meal.when || 'следующий приём'}: ${r.meal.items.map(i => `${i.name}${i.grams ? ' ' + i.grams + ' грамм' : ''}`).join(', ')}` : '', ...r.tips.map(t => `${t.title ? t.title + '. ' : ''}${t.text}`)].filter(Boolean).join('\n');
   const QUICK = { today: ['Что съесть дальше?', 'Как добрать белок?', 'Хочу сладкое — можно?', 'Иду в кафе — что выбрать?'],
     month: ['Почему вес стоит?', 'Что мешает больше всего?', 'Как не срываться вечером?'] };
   function greeting(scope) {
@@ -105,8 +124,10 @@
     if (busy[scope]) return; busy[scope] = true; lastAsk[scope] = ask; paint(scope);
     try {
       const facts = scope === 'today' ? todayFacts() : monthFacts();
-      const r = await S().api('/api/advice', { method: 'POST', body: { scope, facts, ask } });
+      const thread = getThread(scope).slice(-3).map(x => ({ q: x.ask, a: x.r.summary }));
+      const r = await S().api('/api/advice', { method: 'POST', body: { scope, facts, ask, thread } });
       try { localStorage.setItem(cacheKey(scope), JSON.stringify({ sig: sig(scope), day: HF.today(), r })); } catch {}
+      pushThread(scope, ask, r);
       typedAt[scope] = r.at;
     } catch (e) { HF.toast(e.message || 'Советник не ответил'); }
     busy[scope] = false; paint(scope);
@@ -124,15 +145,23 @@
     const box = $(scope === 'today' ? '#advToday' : '#advMonth'); if (!box) return;
     const me = S()?.me, c = getCache(scope), fresh = c && (scope === 'month' ? c.day === HF.today() || Date.now() - c.r.at < 3 * 864e5 : c.day === HF.today());
     const title = scope === 'today' ? 'Фит · советник' : 'Фит · разбор месяца';
-    const state = busy[scope] ? 'think' : fresh ? 'happy' : 'idle';
-    const head = `<div class="adv-head"><span class="adv-fit is-${state}">${MASCOT}</span><div><h2 class="h2">${title}</h2>
-      <p class="sub">${busy[scope] ? 'думаю над вашими цифрами…' : fresh ? `ответил в ${hm(c.r.at)}` : 'персональный ИИ-нутрициолог'}</p></div></div>`;
+    const h = new Date().getHours(), state = busy[scope] ? 'think' : fresh ? 'happy' : h >= 23 || h < 6 ? 'sleep' : 'idle';
+    const head = `<div class="adv-head"><span class="adv-fit is-${state}">${fitPic(state)}</span><div><h2 class="h2">${title}</h2>
+      <p class="sub">${busy[scope] ? 'думаю над вашими цифрами…' : fresh ? `ответил в ${hm(c.r.at)}` : 'персональный ИИ-нутрициолог'}</p></div>
+      ${scope === 'today' && me ? '<button type="button" class="adv-chat" data-adv-chat aria-label="Открыть чат с Фитом"><svg aria-hidden="true"><use href="#i-chat"/></svg></button>' : ''}</div>`;
     const quick = q => `<div class="adv-quick">${QUICK[scope].map(x => `<button type="button" class="adv-q" data-ask="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-      <form class="adv-ask"><input class="input" maxlength="160" placeholder="${scope === 'today' ? 'Спросите своё: можно ли пиццу вечером?' : 'Спросите про свой месяц…'}" aria-label="Свой вопрос советнику" value="${esc(q || '')}"><button class="adv-send" type="submit" aria-label="Спросить"><svg><use href="#i-send"/></svg></button></form>`;
+      <form class="adv-ask"><input class="input" maxlength="160" placeholder="${scope === 'today' ? 'Спросите своё: можно ли пиццу вечером?' : 'Спросите про свой месяц…'}" aria-label="Свой вопрос советнику" value="${esc(q || '')}"><button class="adv-mic" type="button" aria-label="Спросить голосом" aria-pressed="false"><svg><use href="#i-mic"/></svg></button><button class="adv-send" type="submit" aria-label="Спросить"><svg><use href="#i-send"/></svg></button></form>`;
     const bind = () => {
       box.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => load(scope, b.dataset.ask));
       box.querySelector('[data-adv-go]')?.addEventListener('click', () => load(scope));
       const f = box.querySelector('.adv-ask'); if (f) f.onsubmit = e => { e.preventDefault(); const v = f.querySelector('input').value.trim(); if (v.length >= 3) load(scope, v); else f.querySelector('input').focus(); };
+      // голосом: говорите — текст появляется в поле, замолчали — вопрос уходит сам
+      const mic = box.querySelector('.adv-mic'), inp = f?.querySelector('input');
+      if (mic) mic.onclick = () => HF.dictate?.(inp, { onState: on => { mic.classList.toggle('on', on); mic.setAttribute('aria-pressed', String(on)); f.classList.toggle('dictating', on);
+        inp.placeholder = on ? 'Говорите — я слушаю…' : (scope === 'today' ? 'Спросите своё: можно ли пиццу вечером?' : 'Спросите про свой месяц…');
+        if (!on && inp.value.trim().length >= 3) load(scope, inp.value.trim()); } });
+      box.querySelectorAll('[data-say]').forEach(b => { const x = getThread(scope)[+b.dataset.say] || (c && { r: c.r }); b.onclick = () => x && speak(sayText(x.r), b); });
+      box.querySelector('[data-adv-chat]')?.addEventListener('click', () => S()?.route?.('/?fit=1'));
     };
     if (!me) { box.innerHTML = head + `<p class="adv-bubble">${esc(greeting(scope))}</p><button class="btn btn-ghost btn-sm adv-btn" data-adv-login>Войти, чтобы спросить</button>`; box.querySelector('[data-adv-login]').onclick = () => HF.showTab('chats'); return; }
     if (busy[scope]) {
@@ -145,7 +174,11 @@
       bind(); return;
     }
     const r = c.r, changed = c.sig !== sig(scope);
-    box.innerHTML = head + (r.ask ? `<p class="adv-you">${esc(r.ask)}</p>` : '') + `<p class="adv-bubble adv-sum">${esc(r.summary)}</p>
+    const th = getThread(scope), older = th.length && th.at(-1).r.at === r.at ? th.slice(-3, -1) : [];
+    const past = older.map(x => `${x.ask ? `<p class="adv-you adv-old">${esc(x.ask)}</p>` : ''}<p class="adv-bubble adv-old">${esc(x.r.summary)}</p>`).join('');
+    const sayI = th.length && th.at(-1).r.at === r.at ? th.length - 1 : -1;
+    box.innerHTML = head + past + (r.ask ? `<p class="adv-you">${esc(r.ask)}</p>` : '') + `<p class="adv-bubble adv-sum">${esc(r.summary)}</p>
+      ${window.speechSynthesis ? `<button type="button" class="msg-say adv-say" data-say="${sayI}" aria-label="Прослушать ответ Фита"><svg aria-hidden="true"><use href="#i-sound"/></svg><span>Прослушать</span></button>` : ''}
       ${r.meal ? `<div class="adv-meal"><p class="adv-meal-h">🍽 На ${esc(r.meal.when || 'следующий приём')}${r.meal.kcal ? ` · ≈${r.meal.kcal} ккал${r.meal.p ? `, ${r.meal.p} г белка` : ''}` : ''}</p>
         <ul>${r.meal.items.map(i => `<li><span>${esc(i.name)}</span><b>${i.grams ? i.grams + ' г' : ''}</b></li>`).join('')}</ul></div>` : ''}
       <ol class="adv-tips">${r.tips.map(t => `<li>${t.title ? `<b>${esc(t.title)}</b>` : ''}<p>${esc(t.text)}</p></li>`).join('')}</ol>
@@ -154,5 +187,5 @@
     if (typedAt[scope] === r.at) { typedAt[scope] = 0; typeIn(box); }
   }
 
-  window.HFAdvisor = { render: () => paint('today'), renderMonth: () => paint('month'), todayFacts, monthFacts };
+  window.HFAdvisor = { render: () => paint('today'), renderMonth: () => paint('month'), todayFacts, monthFacts, MASCOT };
 })();

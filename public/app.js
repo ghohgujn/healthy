@@ -277,7 +277,7 @@
       const t = mealTotals(m.items), li = document.createElement('li'), b = document.createElement('button');
       b.className = 'meal';
       const time = new Date(m.time).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-      b.innerHTML = `${m.thumb ? '<img alt="">' : `<span class="ph" aria-hidden="true">${{ 'Завтрак': '🍳', 'Обед': '🍲', 'Ужин': '🍽️', 'Перекус': '🍎' }[m.type] || '🍽️'}</span>`}
+      b.innerHTML = `${m.thumb ? '<img alt="">' : `<span class="ph" aria-hidden="true"><img src="/img/meal-${{ 'Завтрак': 'breakfast', 'Обед': 'lunch', 'Ужин': 'dinner', 'Перекус': 'snack' }[m.type] || 'dinner'}.webp" alt="" draggable="false" onerror="this.replaceWith('${{ 'Завтрак': '🍳', 'Обед': '🍲', 'Ужин': '🍽️', 'Перекус': '🍎' }[m.type] || '🍽️'}')"></span>`}
         <span><span class="meal-top"><span class="meal-title"></span><span class="meal-time"></span></span>
         <span class="meal-kcal">${r0(t.kcal)} ккал${(m.portion || 1) < 1 ? `<span class="meal-portion">съедено ${Math.round(m.portion * 100)}%</span>` : ''}</span>
         <span class="meal-macros"><span style="--c:var(--color-protein)">Б ${r0(t.p)}</span><span style="--c:var(--color-fat)">Ж ${r0(t.f)}</span><span style="--c:var(--color-carb)">У ${r0(t.c)}</span></span></span>`;
@@ -852,10 +852,13 @@
 
   /* когда съели: приём пищи и время — по умолчанию сейчас; можно поправить в один тап */
   const MEAL_TYPES = ['Завтрак', 'Обед', 'Ужин', 'Перекус'];
+  const MEAL_ICO = { 'Завтрак': 'breakfast', 'Обед': 'lunch', 'Ужин': 'dinner', 'Перекус': 'snack' };
   function renderWhen() {
     const t = draft.time ? new Date(draft.time) : new Date(), type = draft.type || mealType(t);
     $('#mealWhenTxt').textContent = `${type} · ${pad(t.getHours())}:${pad(t.getMinutes())}${draft.day && draft.day !== today() ? ` · ${new Date(draft.day + 'T12:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}` : ''}`;
-    $('#whenType').innerHTML = MEAL_TYPES.map(x => `<button role="radio" type="button" aria-checked="${x === type}" data-type="${x}">${x}</button>`).join('');
+    $('#whenType').innerHTML = MEAL_TYPES.map(x => `<button role="radio" type="button" aria-checked="${x === type}" data-type="${x}"><img src="/img/meal-${MEAL_ICO[x]}.webp" alt="" draggable="false" onerror="this.remove()">${x}</button>`).join('');
+    const ico = $('#mealWhen img') || $('#mealWhen').insertAdjacentElement('afterbegin', Object.assign(document.createElement('img'), { alt: '', draggable: false, onerror() { this.hidden = true; } }));
+    ico.hidden = false; ico.src = `/img/meal-${MEAL_ICO[type] || 'dinner'}.webp`;
     $('#whenTime').value = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
     $('#whenType').querySelectorAll('[data-type]').forEach(b => b.onclick = () => { draft.type = b.dataset.type; renderWhen(); });
   }
@@ -1170,7 +1173,7 @@
     for (let i = 0; i < 7; i++) {
       const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i), k = keyOf(d);
       const cls = s.marks[k] === 'on' || (k === today() && s.todayDone) ? 'on' : s.marks[k] === 'frz' ? 'frz' : '';
-      dots += `<span><i class="${cls}">${cls === 'on' ? '<svg width="14" height="14" style="color:var(--color-on-ink)"><use href="#i-flame"/></svg>' : ''}</i>${wd[i]}</span>`;
+      dots += `<span><i class="${cls}">${cls === 'on' ? '<svg width="14" height="14" style="color:var(--color-on-primary)"><use href="#i-flame"/></svg>' : ''}</i>${wd[i]}</span>`;
     }
     const msg = s.count === 0 ? 'Запишите приём пищи — начнётся серия.'
       : s.todayDone ? `Сегодня засчитан. Рекорд — ${s.best} ${plural(s.best, 'день', 'дня', 'дней')}.`
@@ -1514,6 +1517,7 @@
     try { r.start(); onState?.(true); } catch { rec = null; onState?.(false); }
   }
   const stopDictation = () => { try { rec?.stop(); } catch {} };
+  const abortDictation = () => { const r = rec; if (!r) return; rec = null; try { r.abort(); } catch {} };   // без досылки результата
   const micState = btn => on => { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on)); };
   $('#captionMic').onclick = () => dictate($('#caption'), { onState: on => { micState($('#captionMic'))(on); if (!on && $('#caption').value.trim()) $('#reanalyze').classList.add('ready'); } });
 
@@ -1790,7 +1794,7 @@
   // фокус в поле внутри окна — iOS любит прокрутить саму страницу; возвращаем её на место
   document.addEventListener('focusin', e => { if (e.target.closest?.('.chat, .sheet-wrap, .uview')) setTimeout(() => { if (scrollY && stack.length) scrollTo(0, 0); syncViewport(); }, 60); });
 
-  window.HF = { startAnalysis, photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal };
+  window.HF = { startAnalysis, dictate, abortDictation, openVoice, photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal };
 
   /* ---------- day rollover ---------- */
   function rollDay() {

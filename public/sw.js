@@ -9,7 +9,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 
 const SHELL = 'hf-shell-v2';
-const STATIC = /\.(js|css|woff2|png|jpg|svg|webmanifest)$/;
+const STATIC = /\.(js|css|woff2|png|jpg|webp|svg|webmanifest)$/;
 const withTimeout = (req, ms) => fetch(req, { signal: AbortSignal.timeout(ms) });
 self.addEventListener('fetch', e => {
   const r = e.request; if (r.method !== 'GET') return;

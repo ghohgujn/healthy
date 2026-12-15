@@ -3,7 +3,9 @@
 // чем рассылка в фиксированный час (CHI 2024, «contextual notifications»), а лучший момент — сразу после
 // привычного приёма пищи. Поэтому: смотрим, когда человек обычно записывает завтрак, обед и ужин,
 // и напоминаем через 45 минут после этого времени — только если в этом окне сегодня ничего не записано.
-// Не больше 5 в день (3 еды + 2 воды), с 22:00 до 08:00 тишина.
+// Если и через полтора часа пусто — Фит предлагает просто наговорить голосом: примерно лучше, чем ничего.
+// Вечером, если день почти пустой, — последняя попытка «наговорите весь день одной фразой».
+// Вода — 5 раз в день, только если отстаёт от нормы. Всего не больше 12 в день, с 22:00 до 08:00 тишина.
 
 const clocks = new Map();
 export function localMinute(t, tz) {
@@ -22,7 +24,9 @@ export const WINDOWS = [[300, 660], [660, 960], [960, 1320]];
 export const DEFAULT_TIMES = [540, 810, 1170];   // 9:00, 13:30, 19:30
 const QUIET_FROM = 1320, QUIET_TO = 480;          // 22:00 — 08:00
 const AFTER = 45, SLOT = 40;                      // через 45 мин после привычного времени, окно отправки 40 мин (тик — 10 мин)
-const WATER = [[690, 0.3], [990, 0.6]];           // 11:30 — хотя бы 30% нормы, 16:30 — 60%
+const NUDGE = 90;                                 // повтор «наговорите голосом» — ещё через полтора часа
+const EVENING = 1275;                             // 21:15 — «день почти пустой»
+const WATER = [[630, 0.15], [750, 0.3], [870, 0.45], [990, 0.6], [1140, 0.8]];   // 10:30 … 19:00 — доля нормы к этому часу
 
 const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
 
@@ -45,7 +49,20 @@ const MEAL_TEXT = [
   'Как обед? Сфотографируйте или наговорите — 10 секунд, и день под контролем.',
   'Ужин уже был? Запишите его — так итоги дня будут честными 🌙',
 ];
-const WATER_TEXT = ['Время стакана воды 💧 Отметьте его в дневнике.', 'Вода отстаёт от нормы 💧 Выпейте стакан и отметьте.'];
+const MEAL_NAME = ['завтрак', 'обед', 'ужин'];
+const NUDGE_TEXT = [
+  'Забыли записать завтрак? Не страшно — нажмите и просто скажите, что ели. Примерно лучше, чем ничего 🎙️',
+  'Обед так и не записан. Скажите голосом одну фразу — «гречка с курицей и салат» — остальное посчитаю я 🎙️',
+  'Ужин не записан. 10 секунд голосом — и день закрыт. Лучше примерно, чем пустой день 🎙️',
+];
+const EVENING_TEXT = 'Сегодня почти ничего не записано. Наговорите весь день одной фразой — я разложу по приёмам и посчитаю 🎙️';
+const WATER_TEXT = [
+  'Время стакана воды 💧 Отметьте его в дневнике.',
+  'Пора выпить воды 💧 Один стакан — и отметка в дневнике.',
+  'Вода отстаёт от нормы 💧 Выпейте стакан и отметьте.',
+  'Полдня позади, а воды меньше половины 💧 Стакан — прямо сейчас.',
+  'До нормы воды ещё далеко 💧 Пара стаканов до вечера — и готово.',
+];
 
 // Какое напоминание пора отправить сейчас (или null). sent(kind) — отправляли ли уже сегодня.
 export function dueReminder({ minute, now, tz, day, usual, waterGoal, prefs, sent }) {
@@ -60,6 +77,18 @@ export function dueReminder({ minute, now, tz, day, usual, waterGoal, prefs, sen
     if (inWindow || recentMeal) continue;
     return { kind: 'meal' + i, body: MEAL_TEXT[i] };
   }
+  if (prefs.meals) for (let i = 0; i < 3; i++) {
+    // второй заход: про обычное напоминание уже писали, а приём так и не записан — предлагаем голос
+    const at = usual[i] + AFTER + NUDGE;
+    if (minute < at || minute >= at + SLOT || at >= QUIET_FROM || !sent('meal' + i) || sent('nudge' + i)) continue;
+    const inWindow = meals.some(m => !(+m?.time > 0) || (() => { const x = localMinute(+m.time, tz); return x >= WINDOWS[i][0] && x < WINDOWS[i][1]; })());
+    if (inWindow || recentMeal) continue;
+    return { kind: 'nudge' + i, body: NUDGE_TEXT[i], voice: true, meal: MEAL_NAME[i] };
+  }
+  // меньше чем через час после напоминания про ужин второй пуш не шлём
+  const afterDinner = sent('meal2') && minute - (usual[2] + AFTER) < 60;
+  if (prefs.meals && minute >= EVENING && minute < EVENING + SLOT && !sent('evening') && !afterDinner && meals.length < 2 && !recentMeal)
+    return { kind: 'evening', body: EVENING_TEXT, voice: true };
   if (prefs.water) for (let i = 0; i < WATER.length; i++) {
     const [at, share] = WATER[i];
     if (minute < at || minute >= at + SLOT || sent('water' + i)) continue;

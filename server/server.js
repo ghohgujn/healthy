@@ -133,10 +133,10 @@ const json = async (req, max = 64_000) => {
 const objs = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x === 'object');
 const buckets = new Map();
 // фиксированное окно: O(1) и без роста памяти, даже если запросы продолжают сыпаться после отказа
-function rate(key, max, windowMs) {
+function rate(key, max, windowMs, msg) {
   const t = now(); let b = buckets.get(key);
   if (!b || t - b.start >= windowMs) { b = { start: t, n: 0, win: windowMs }; buckets.set(key, b); }
-  if (++b.n > max) throw fail(429, 'Слишком часто. Подождите немного.');
+  if (++b.n > max) throw fail(429, msg || 'Слишком часто. Подождите немного.');
 }
 // За Caddy верим только последнему адресу в X-Forwarded-For (его дописывает сам Caddy); первый клиент может подделать.
 const ipOf = req => {
@@ -175,7 +175,7 @@ function startSession(res, userId) {
   res.setHeader('Set-Cookie', `hf=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${SECURE ? '; Secure' : ''}`);
 }
 const withFlame = (me, u) => u && ({ ...pub(u), flame: flame(me, u.id) });
-const BOT_USERNAME = 'hf_coach';   // «Помощник по питанию»: пишет каждому раз в день, сам сообщения не принимает
+const BOT_USERNAME = 'hf_coach';   // советник Фит: утренние итоги, напоминания и ответы на вопросы в чате
 const pub = u => u && { id: u.id, username: u.username, name: u.name, avatar: u.avatar ? `/media/${u.avatar}` : '', bio: u.bio || '', stats: JSON.parse(u.stats || '{}'), ...(u.username === BOT_USERNAME ? { bot: true } : {}) };
 const friendState = (me, other) => {
   const f = q('SELECT * FROM friends WHERE a = ? AND b = ?').get(Math.min(me, other), Math.max(me, other));
@@ -541,12 +541,23 @@ function aiBody(model, caption, image, withReasoning, ctx = '') {
 // ИИ-советник. Цифры дня/месяца считает телефон (у него весь дневник), сервер только чистит их и спрашивает модель.
 // Отвечает основная модель, при сбое — запасная. Ответ проверяем и обрезаем: никакой разметки, только короткие строки.
 const ADVICE_DAILY = Number(process.env.ADVICE_DAILY || 12);
+const FIT_CHAT_DAILY = Number(process.env.FIT_CHAT_DAILY || 30);
 async function advice(me, body) {
   if (!KEY) throw fail(500, 'Сервер не настроен: нет ключа нейросети');
   const scope = body.scope === 'month' ? 'month' : 'today';
-  rate('adv:' + me.id, ADVICE_DAILY, 864e5);
+  // у чата с Фитом свой дневной запас вопросов, у карточки советов — свой; оба ограничены, каждый вопрос — один вызов нейросети
+  if (body.chat) rate('advchat:' + me.id, FIT_CHAT_DAILY, 864e5, 'На сегодня вопросы Фиту закончились — завтра отвечу снова 🌙');
+  else rate('adv:' + me.id, ADVICE_DAILY, 864e5, 'Советы на сегодня закончились — завтра снова помогу 🌙');
   const facts = JSON.stringify(body.facts ?? {}).replace(/[<>]/g, ' ');
-  const ask = String(body.ask || '').replace(/[<>\n\r]/g, ' ').trim().slice(0, 160);
+  const ask = String(body.ask || '').replace(/[<>\n\r]/g, ' ').trim().slice(0, 400);
+  const clean = v => String(v ?? '').replace(/[<>\n\r]/g, ' ').trim().slice(0, 300);
+  // предыдущие реплики разговора: в чате с Фитом — из переписки, в карточке — что прислал телефон
+  const chat = !!body.chat && !!BOT_ID && scope === 'today' && ask.length > 0;
+  const thread = chat
+    ? q('SELECT sender, body FROM messages WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND kind = ? AND id < ? ORDER BY id DESC LIMIT 6').all(me.id, BOT_ID, BOT_ID, me.id, 'text', Math.floor(+body.msgId) || Number.MAX_SAFE_INTEGER)
+        .reverse().filter((m, i, a) => +body.msgId || i < a.length - 1).map(m => `${m.sender === BOT_ID ? 'Фит' : 'Человек'}: ${clean(m.body)}`)
+    : (Array.isArray(body.thread) ? body.thread : []).slice(-4).flatMap(t => [t?.q && `Человек: ${clean(t.q)}`, t?.a && `Фит: ${clean(t.a)}`]).filter(Boolean);
+  const dialog = thread.length ? `\n<dialog>${thread.join('\n')}</dialog>` : '';
   if (facts.length > 24_000) throw fail(413, 'Слишком много данных');
   const d = new Date().toISOString().slice(0, 10); if (d !== aiDay) { aiDay = d; aiCount = 0; aiAnon = 0; }
   if (aiCount >= AI_DAILY) throw fail(503, 'Сегодня лимит нейросети исчерпан. Попробуйте завтра.');
@@ -554,13 +565,13 @@ async function advice(me, body) {
   const askModel = async model => {
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 35_000);
     try {
-      const b = { model: model.id, max_completion_tokens: AI_MAX_TOKENS, messages: [{ role: 'system', content: PROMPT_ADVICE }, { role: 'user', content: `<scope>${scope}</scope>\n<facts>${facts}</facts>${ask ? `\n<question>${ask}</question>` : ''}` }] };
+      const b = { model: model.id, max_completion_tokens: AI_MAX_TOKENS, messages: [{ role: 'system', content: PROMPT_ADVICE }, { role: 'user', content: `<scope>${scope}</scope>\n<facts>${facts}</facts>${dialog}${ask ? `\n<question>${ask}</question>` : ''}` }] };
       if (REASONING !== 'off' && AI_THINKS(model.id)) b.reasoning_effort = 'low';
       const r = await callAI(JSON.stringify(b), ctl.signal);
       if (!r.ok) throw new Error('AI ' + r.status);
       const txt = contentText((await r.json())?.choices?.[0]?.message?.content).replace(/```(?:json)?/gi, '');
       const j = tryJSON(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
-      if (!j || !Array.isArray(j.tips) || !j.tips.length) throw new Error('bad advice json');
+      if (!j || !Array.isArray(j.tips) || (!j.tips.length && !ask) || !j.summary) throw new Error('bad advice json');
       return j;
     } finally { clearTimeout(tm); }
   };
@@ -570,7 +581,16 @@ async function advice(me, body) {
   const m = j.meal && Array.isArray(j.meal.items) && j.meal.items.length ? {
     when: str(j.meal.when, 20), kcal: Math.round(+j.meal.kcal) || 0, p: Math.round(+j.meal.p) || 0,
     items: j.meal.items.slice(0, 5).map(i => ({ name: str(i?.name, 50), grams: Math.round(+i?.grams) || 0 })).filter(i => i.name) } : null;
-  return { scope, ask, at: now(), summary: str(j.summary, 400), tips: j.tips.slice(0, 4).map(t => ({ title: str(t?.title, 60), text: str(t?.text, 400) })).filter(t => t.text), meal: scope === 'today' ? m : null };
+  const out = { scope, ask, at: now(), summary: str(j.summary, 600), tips: j.tips.slice(0, 4).map(t => ({ title: str(t?.title, 60), text: str(t?.text, 400) })).filter(t => t.text), meal: scope === 'today' ? m : null };
+  // в чате ответ Фита ложится обычным сообщением в переписку (пуш не нужен — человек ждёт ответа в открытом чате)
+  if (chat) {
+    const text = [out.summary,
+      out.meal ? `\n🍽 На ${out.meal.when || 'следующий приём'}${out.meal.kcal ? ` · ≈${out.meal.kcal} ккал` : ''}:\n${out.meal.items.map(i => `• ${i.name}${i.grams ? ` — ${i.grams} г` : ''}`).join('\n')}` : '',
+      out.tips.length ? '\n' + out.tips.map((t, i) => `${i + 1}. ${t.title ? t.title + ': ' : ''}${t.text}`).join('\n') : ''].filter(Boolean).join('\n').slice(0, 2000);
+    const r = q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(BOT_ID, me.id, 'text', text, null, null, now(), null);
+    out.message = shapeMsg(q('SELECT * FROM messages WHERE id = ?').get(r.lastInsertRowid));
+  }
+  return out;
 }
 // Личные подсказки с телефона: обычные порции человека (после его правок) и диаметр его тарелки.
 // Это данные пользователя — чистим от разметки и ограничиваем объём, чтобы не раздувать запрос.
@@ -989,7 +1009,7 @@ async function api(req, res, url) {
     notify(me.id, { title: 'Healthy Fit', body: 'Уведомления работают 👍', url: '/', tag: 'test' });
     return send(res, 200, { devices: n });
   }
-  if (p === '/api/me' && M === 'GET') return send(res, 200, { me: { ...pub(me), healthToken: me.health_token, admin: isAdmin(me), shareSummary: me.share_summary !== 0 } });
+  if (p === '/api/me' && M === 'GET') return send(res, 200, { me: { ...pub(me), healthToken: me.health_token, admin: isAdmin(me), shareSummary: me.share_summary !== 0 }, fit: BOT_ID ? FIT : null });
   if (p === '/api/admin/reports' && M === 'GET') {
     if (!isAdmin(me)) throw fail(403, 'Только для администратора');
     const st = url.searchParams.get('status') || 'new';
@@ -1299,6 +1319,11 @@ async function api(req, res, url) {
       return send(res, 200, { messages: rows.map(shapeMsg), peer: withFlame(me.id, q('SELECT * FROM users WHERE id = ?').get(other)), peerRead, friends: areFriends(me.id, other) });
     }
     if (M === 'POST') {
+      if (other === BOT_ID && BOT_ID) { const b0 = await json(req, 16_000); if (b0.kind && b0.kind !== 'text') throw fail(400, 'Фиту можно написать или наговорить текстом');
+        if (!String(b0.body || '').trim()) throw fail(400, 'Пустое сообщение'); rate('msg:' + me.id, 120, 60_000);
+        const r0 = q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(me.id, BOT_ID, 'text', String(b0.body).slice(0, 2000), null, null, now(), null);
+        q('UPDATE messages SET read_at = ? WHERE id = ?').run(now(), r0.lastInsertRowid);
+        return send(res, 200, { message: shapeMsg(q('SELECT * FROM messages WHERE id = ?').get(r0.lastInsertRowid)) }); }
       if (!areFriends(me.id, other)) throw fail(403, 'Писать можно только друзьям');
       rate('msg:' + me.id, 120, 60_000);
       const b = await json(req, 16_000);
@@ -1362,7 +1387,7 @@ function shapeMsg(m) {
 /* ---------------- static ---------------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.md': 'text/plain; charset=utf-8',
-  '.woff2': 'font/woff2', '.jpg': 'image/jpeg' };
+  '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 // Статика: держим в памяти, отдаём с ETag — повторный заход получает 304 без тела
 const staticCache = new Map();
 async function staticFile(file) {
@@ -1465,7 +1490,9 @@ try {
   BOT_ID = q('SELECT id FROM users WHERE username = ?').get(BOT_USERNAME)?.id || 0;
   if (!BOT_ID) BOT_ID = Number(q('INSERT INTO users (username, name, pass, health_token, created) VALUES (?, ?, ?, ?, ?)')
     .run(BOT_USERNAME, 'Помощник по питанию', hashPassSync(randomBytes(24).toString('hex')), randomBytes(18).toString('base64url'), now()).lastInsertRowid);
+  q("UPDATE users SET name = 'Фит' WHERE id = ? AND name != 'Фит'").run(BOT_ID);   // помощник теперь — советник Фит
 } catch (e) { console.error('coach init', e.message); }
+const FIT = { id: BOT_ID, name: 'Фит', bot: true }, FIT_ICON = '/img/fit-face.png';
 const nf = v => Math.round(v).toLocaleString('ru-RU');
 const lit = ml => String(Math.round(ml / 100) / 10).replace('.', ',');
 function dayStatsOf(data, date) {
@@ -1512,7 +1539,7 @@ function coachEvening(u, date, weekly) {
 }
 function coachSay(uid, text) {
   q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(BOT_ID, uid, 'text', text, null, null, now(), null);
-  notify(uid, { from: { id: BOT_ID, name: 'Помощник по питанию', bot: true }, title: 'Помощник по питанию', body: text.split('\n').slice(0, 2).join(' · ').slice(0, 140), url: `/?chat=${BOT_ID}`, tag: 'coach' });
+  notify(uid, { from: FIT, icon: FIT_ICON, title: 'Фит', body: text.split('\n').slice(0, 2).join(' · ').slice(0, 140), url: `/?chat=${BOT_ID}`, tag: 'coach' });
 }
 // Итоги месяца для доски почёта — пересчитываем при каждой синхронизации дневника (текущий и прошлый месяц).
 // «В норме» — день, где записано хотя бы 2 приёма пищи и калории в пределах ±10% от цели с учётом активности.
@@ -1549,9 +1576,9 @@ function remindTick(id, tz, today) {
     waterGoal: +data.settings?.waterGoal || 2000, prefs, sent });
   if (!r) return;
   q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, r.kind);
-  notify(id, { title: 'Healthy Fit', body: r.body, url: '/?tab=today', tag: 'remind' });
+  notify(id, { from: FIT, icon: r.voice ? '/img/fit-mic.png' : FIT_ICON, title: r.voice ? 'Фит 🎙️' : 'Фит', body: r.body, url: r.voice ? '/?voice=1' : '/?tab=today', tag: 'remind' });
 }
-const COACH_HELLO = 'Привет! Я помощник по питанию 👋\nКаждое утро пришлю итоги вчерашнего дня — когда всё уже записано: калории, белок, воду и один совет. По понедельникам — итоги недели и сколько осталось до цели.\nЗаписывайте еду — фото, голосом или удержав камеру — и смотрите свой прогресс в «Профиль → Прогресс».';
+const COACH_HELLO = 'Привет! Я Фит — ваш советник по питанию 🥑\nЗнаю ваш дневник и отвечаю здесь на любые вопросы: что съесть на ужин, можно ли сладкое, как добрать белок. Пишите или нажмите 🎤 и спросите голосом.\nКаждое утро пришлю итоги вчерашнего дня, а если забудете записать еду — напомню. Записать можно фото или голосом: примерно лучше, чем ничего.';
 let coachBusy = false;
 async function coachTick() {
   if (coachBusy) return; coachBusy = true;
