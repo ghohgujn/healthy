@@ -277,7 +277,7 @@
       const t = mealTotals(m.items), li = document.createElement('li'), b = document.createElement('button');
       b.className = 'meal';
       const time = new Date(m.time).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-      b.innerHTML = `${m.thumb ? '<img alt="">' : '<span class="ph"></span>'}
+      b.innerHTML = `${m.thumb ? '<img alt="">' : `<span class="ph" aria-hidden="true">${{ 'Завтрак': '🍳', 'Обед': '🍲', 'Ужин': '🍽️', 'Перекус': '🍎' }[m.type] || '🍽️'}</span>`}
         <span><span class="meal-top"><span class="meal-title"></span><span class="meal-time"></span></span>
         <span class="meal-kcal">${r0(t.kcal)} ккал${(m.portion || 1) < 1 ? `<span class="meal-portion">съедено ${Math.round(m.portion * 100)}%</span>` : ''}</span>
         <span class="meal-macros"><span style="--c:var(--color-protein)">Б ${r0(t.p)}</span><span style="--c:var(--color-fat)">Ж ${r0(t.f)}</span><span style="--c:var(--color-carb)">У ${r0(t.c)}</span></span></span>`;
@@ -384,6 +384,20 @@
   function closeDialog(el) {
     const i = stack.findIndex(s => s.el === el); if (i < 0) return;
     const [{ back }] = stack.splice(i, 1);
+    // закрытие тоже плавное: окно уезжает вниз и гаснет — копия без id, оригинал скрыт сразу (логика окон не ждёт анимацию)
+    const sh = el.classList.contains('sheet-wrap') && el.querySelector('.sheet');
+    if (sh && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const r = sh.getBoundingClientRect();
+      if (r.height) {
+        const g = sh.cloneNode(true); g.querySelectorAll('[id]').forEach(n => n.removeAttribute('id')); g.removeAttribute('id');
+        Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: 0, zIndex: 150, pointerEvents: 'none', animation: 'none' });
+        const sc = document.createElement('div'); sc.className = 'scrim'; Object.assign(sc.style, { position: 'fixed', inset: 0, zIndex: 149, pointerEvents: 'none', animation: 'none' });
+        document.body.append(sc, g);
+        const o = { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' };
+        g.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(48px)', opacity: 0 }], o).finished.then(() => g.remove(), () => g.remove());
+        sc.animate([{ opacity: 1 }, { opacity: 0 }], o).finished.then(() => sc.remove(), () => sc.remove());
+      }
+    }
     el.hidden = true; el.style.zIndex = ''; if (!stack.length) document.body.style.overflow = ''; setInert();
     if (el === sheet) abortAnalysis();
     back?.focus?.();
