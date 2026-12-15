@@ -125,6 +125,53 @@
     return sorted.map(e => { t = t == null ? e.kg : t + alpha * (e.kg - t); return { date: e.date, kg: e.kg, trend: Math.round(t * 10) / 10 }; });
   }
 
-  const api = { ACTIVITY, GOALS, ACTIVITIES, INTENSITY, bmr, targets, safety, stepsKcal, activityKcal, weightTrend, dayBonus };
+  // grams — фактически съедено. g0 — исходная масса, не округляем её при смене доли.
+  function setPortion(items, fraction, previous = 1) {
+    for (const it of items) {
+      it.g0 = it.g0 ?? it.grams / previous;
+      it.grams = it.g0 * fraction;
+    }
+  }
+  function scaleMeal(items, grams, fraction = 1) {
+    const total = items.reduce((a, i) => a + i.grams, 0);
+    if (!(total > 0 && grams > 0 && grams <= 5000 && Number.isFinite(grams))) return false;
+    for (const it of items) {
+      it.grams *= grams / total;
+      it.g0 = it.grams / fraction;
+    }
+    return true;
+  }
+  function itemTotals(it) {
+    const g = Math.max(0, +it.grams || 0), full = +it.g0 || g;
+    const p = +it.p_100 || 0, f = +it.f_100 || 0, c = +it.c_100 || 0;
+    const kcal = +it.kcal_100 > 0 ? +it.kcal_100 : 4 * (p + c) + 9 * f;
+    // Ограничение масла относится к целой порции. Половина тарелки содержит половину масла.
+    const extra = ['drink', 'sauce'].includes(it.role) ? 0
+      : it.fat === 'light' ? Math.min(g * .03, 10 * g / full)
+      : it.fat === 'heavy' ? Math.min(g * .08, 20 * g / full) : 0;
+    return { kcal: kcal * g / 100 + extra * 9, p: p * g / 100, f: f * g / 100 + extra, c: c * g / 100 };
+  }
+  const records = a => Array.isArray(a) ? a.filter(x => x && typeof x === 'object') : [];
+  function mealTotals(items) {
+    const sum = { kcal: 0, p: 0, f: 0, c: 0 };
+    for (const it of records(items)) {
+      const t = itemTotals(it);
+      for (const key of Object.keys(sum)) sum[key] += t[key];
+    }
+    return sum;
+  }
+  function dayStats(db, date) {
+    const d = db.days?.[date] || {}, h = db.health?.[date] || {};
+    const s = d.plan || db.settings || {}, profile = d.plan || db.profile || {};
+    const meals = records(d.meals), acts = records(d.acts);
+    const t = mealTotals(meals.flatMap(m => records(m.items)));
+    const bonus = dayBonus(profile, acts, +d.steps || +h.steps || 0, +h.active_kcal || 0).kcal || 0;
+    const target = (k, fallback) => s[k] != null && Number.isFinite(+s[k]) ? +s[k] : fallback;
+    return { ...t, date, meals: meals.length, workouts: acts.length, bonus, water: +d.water || 0,
+      goal: (+s.goal || 2000) + bonus, waterGoal: +s.waterGoal || 2000,
+      pGoal: target('p', 120), fGoal: target('f', 65), cGoal: target('c', 230) + Math.round(bonus / 4) };
+  }
+
+  const api = { setPortion, scaleMeal, itemTotals, mealTotals, dayStats, ACTIVITY, GOALS, ACTIVITIES, INTENSITY, bmr, targets, safety, stepsKcal, activityKcal, weightTrend, dayBonus };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HFCalc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

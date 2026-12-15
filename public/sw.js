@@ -1,30 +1,23 @@
-// Healthy Fit — service worker: пуш-уведомления + запасная копия оболочки приложения для работы без сети.
-// Всегда сначала сеть (обновления приходят сразу), кэш — только если сети нет: дневник хранится на телефоне и должен открываться офлайн.
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
-
-const SHELL = 'hf-shell-v1';
-const STATIC = /\.(js|css|woff2|png|jpg|svg|webmanifest)$/;
+// Сервер подставляет хеш файлов. Обновление активируется только после успешной загрузки всего комплекта.
+const SHELL = 'hf-shell-__SHELL_HASH__';
+const files = ['/', '/config.js', '/calc.js', '/app.js', '/social.js', '/share.js', '/onboarding.js', '/posts.js', '/reports.js',
+  '/tokens.css', '/app.css', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-180.png',
+  '/fonts/onest-cyrillic-wght-normal.woff2', '/fonts/onest-latin-wght-normal.woff2'];
+self.addEventListener('install', e => e.waitUntil((async () => {
+  const cache = await caches.open(SHELL);
+  await cache.addAll(files.map(path => new Request(path, { cache: 'reload' })));
+  await self.skipWaiting();
+})()));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  await self.clients.claim();
+  for (const key of await caches.keys()) if (key.startsWith('hf-shell-') && key !== SHELL) await caches.delete(key);
+})()));
 self.addEventListener('fetch', e => {
-  const r = e.request; if (r.method !== 'GET') return;
-  const u = new URL(r.url);
-  if (u.origin !== self.location.origin || u.pathname.startsWith('/api/') || u.pathname.startsWith('/media/') || u.pathname === '/sw.js') return;
-  const nav = r.mode === 'navigate';
-  if (!nav && !STATIC.test(u.pathname)) return;
-  e.respondWith((async () => {
-    const c = await caches.open(SHELL), cached = () => c.match(nav ? '/' : u.pathname);
-    try {
-      // сервер перезапускается или завис — не держим белый экран: через 4 с (страница) или по ответу 5xx берём сохранённую копию
-      const res = await fetch(r, nav ? { signal: AbortSignal.timeout(4000) } : undefined);
-      if (res.status >= 500) { const hit = await cached(); if (hit) return hit; }
-      if (res.ok && (!nav || u.pathname === '/')) c.put(nav ? '/' : u.pathname, res.clone()).catch(() => {});
-      return res;
-    } catch (err) {
-      const hit = await cached();
-      if (hit) return hit;
-      throw err;
-    }
-  })());
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== 'GET' || u.origin !== self.location.origin) return;
+  const path = u.pathname === '/index.html' ? '/' : u.pathname;
+  if (!files.includes(path)) return;
+  e.respondWith(caches.match(path, { cacheName: SHELL }).catch(() => null).then(hit => hit || fetch(r)));
 });
 
 self.addEventListener('push', e => {

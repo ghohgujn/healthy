@@ -90,7 +90,7 @@ const now = () => Date.now();
 function syncDigest(data) {
   const keys = Object.keys(data.days || {}).sort().slice(-10), days = {}, health = {};
   const arr = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object');   // битые данные одного человека не должны ронять сервер
-  for (const k of keys) { const d = data.days[k] && typeof data.days[k] === 'object' ? data.days[k] : {}; days[k] = { meals: arr(d.meals).map(m => ({ items: arr(m.items).map(i => ({ grams: i.grams, kcal_100: i.kcal_100, p_100: i.p_100, f_100: i.f_100, c_100: i.c_100, fat: i.fat, role: i.role })) })), water: +d.water || 0, acts: arr(d.acts), steps: +d.steps || 0 }; }
+  for (const k of keys) { const d = data.days[k] && typeof data.days[k] === 'object' ? data.days[k] : {}; days[k] = { waterAt: d.waterAt, plan: d.plan, meals: arr(d.meals).map(m => ({ time: m.time, items: arr(m.items).map(i => ({ grams: i.grams, g0: i.g0, kcal_100: i.kcal_100, p_100: i.p_100, f_100: i.f_100, c_100: i.c_100, fat: i.fat, role: i.role })) })), water: +d.water || 0, acts: arr(d.acts), steps: +d.steps || 0 }; }
   const hl = data.health && typeof data.health === 'object' ? data.health : {};
   for (const k of Object.keys(hl).sort().slice(-10)) health[k] = hl[k];
   const { avatar, ...profile } = data.profile && typeof data.profile === 'object' ? data.profile : {};
@@ -265,22 +265,11 @@ function syncOf(u) {
   if (syncCache.size > 5000) syncCache.clear();   // дайджест — единицы КБ, держать все можно
   syncCache.set(u.id, { at: u.sync_at, data }); return data;
 }
-const FAT_SHARE = { none: 0, light: 0.03, heavy: 0.08, included: 0 }, FAT_CAP = { light: 10, heavy: 20 };
-function itemTotals(it) {
-  const g = (+it.grams || 0) / 100, kcal100 = +it.kcal_100 > 0 ? +it.kcal_100 : 4 * (+it.p_100 || 0) + 4 * (+it.c_100 || 0) + 9 * (+it.f_100 || 0);
-  const addFat = it.role === 'drink' || it.role === 'sauce' ? 0 : Math.min((+it.grams || 0) * (FAT_SHARE[it.fat] || 0), FAT_CAP[it.fat] || 0);   // как в app.js
-  return { kcal: kcal100 * g + addFat * 9, p: (+it.p_100 || 0) * g, f: (+it.f_100 || 0) * g + addFat, c: (+it.c_100 || 0) * g };
-}
 function daySummary(u) {
-  const db = syncOf(u); if (!db || !db.days) return null;
-  const date = dayKeyTz(now(), u.tz), day = db.days[date] || {}, s = db.settings || {}, prof = db.profile || {};
-  const t = { kcal: 0, p: 0, f: 0, c: 0 };
-  for (const m of objs(day.meals)) for (const it of objs(m.items)) { const x = itemTotals(it); t.kcal += x.kcal; t.p += x.p; t.f += x.f; t.c += x.c; }
-  const h = (db.health || {})[date] || {};
-  let bonus = 0; try { bonus = HFCalc.dayBonus({ ...prof, weight: +prof.weight || 75 }, objs(day.acts), +day.steps || +h.steps || 0, +h.active_kcal || 0).kcal; } catch {}
-  const r = Math.round;
-  return { date, kcal: r(t.kcal), p: r(t.p), f: r(t.f), c: r(t.c), goal: r((+s.goal || 2000) + bonus), pGoal: r(+s.p || 120), fGoal: r(+s.f || 65), cGoal: r((+s.c || 230) + bonus / 4),
-    water: r(+day.water || 0), waterGoal: r(+s.waterGoal || 2000), meals: objs(day.meals).length, workouts: objs(day.acts).length, bonus: r(bonus), updated: u.sync_at || null };
+  const data = syncOf(u); if (!data?.days) return null;
+  const stats = HFCalc.dayStats(data, dayKeyTz(now(), u.tz));
+  for (const k of ['kcal', 'p', 'f', 'c']) stats[k] = Math.round(stats[k]);
+  return { ...stats, updated: u.sync_at || null };
 }
 // сводку видят только друзья и только если человек её не скрыл
 const summaryFor = (me, u) => { try { return u.id !== me && u.share_summary !== 0 && areFriends(me, u.id) ? daySummary(u) : null; } catch (e) { console.error('summary', u.id, e.message); return null; } };
@@ -444,6 +433,15 @@ function parseModel(raw) {
   return best ? { j: best, truncated: cut } : null;
 }
 
+// При одном однозначно заданном весе модель подбирает состав, массу фиксируем по вводу.
+function specifiedGrams(caption, items) {
+  const values = [...caption.matchAll(/(\d+(?:[.,]\d+)?)\s*(кг|kg|грамм(?:ов|а)?|гр|г|g)(?![а-яa-z])/giu)];
+  if (values.length !== 1 || /половин|четверт|на\s*100|по\s*\d|[×*]|\d\s*[xх]|из\s+\d|[–—-]\s*\d|\d\s*%/iu.test(caption)) return;
+  if (items.length !== 1 && !/(?:всего|общий вес|весь вес|вся порция)\s*[:=]?\s*\d/iu.test(caption)) return;
+  const [, n, unit] = values[0];
+  const grams = Number(n.replace(',', '.')) * (/кг|kg/i.test(unit) ? 1000 : 1);
+  if (HFCalc.scaleMeal(items, grams)) return grams;
+}
 function clean(j) {
   const raw = Array.isArray(j.items) ? j.items : j.items && typeof j.items === 'object' ? [j.items] : [];
   let bad = '', lowConf = false;
@@ -459,12 +457,14 @@ function clean(j) {
       kcal_100: num(i.kcal_100 ?? i.kcal ?? i.calories ?? i.kcal_per_100g),
       p_100: num(i.p_100 ?? i.protein ?? i.proteins ?? i.p), f_100: num(i.f_100 ?? fatNum ?? i.fats ?? i.fat_g ?? i.f), c_100: num(i.c_100 ?? i.carbs ?? i.carbohydrates ?? i.c),
     };
-    const gs = String(i.grams ?? '');
+    const gs = String(i.grams ?? i.weight ?? i.g ?? '');
     if (/шт|pcs|piece|кус|ломт/i.test(gs)) { bad = 'граммы в штуках'; it.grams = 0; }   // пусть ответит запасная модель
-    if (it.grams > 0 && it.grams < 1) it.grams *= 1000;                                  // модель написала кг
+    if (/кг|kg/i.test(gs)) it.grams *= 1000; // 0,5 г и 0,5 кг — разные величины
+    if (!(it.grams > 0)) bad ||= 'нет массы';
     if (it.grams < 0) lowConf = true;
     if (it.grams > 2000) lowConf = true;
-    it.grams = Math.max(0, Math.min(2000, it.grams));
+    if (it.grams > 5000) bad ||= 'аномальная масса';
+    it.grams = Math.max(0, Math.min(5000, it.grams));
     it.kcal_100 = Math.max(0, Math.min(900, it.kcal_100));
     for (const k of ['p_100', 'f_100', 'c_100']) it[k] = Math.max(0, Math.min(100, it[k]));
     // значения на порцию, а не на 100 г: Б+Ж+У > 100 г на 100 г физически невозможно
@@ -487,7 +487,7 @@ function clean(j) {
   const merged = [];
   for (const it of items) {
     const twin = merged.find(m => m.name.toLowerCase() === it.name.toLowerCase() && m.fat === it.fat && Math.abs(m.kcal_100 - it.kcal_100) <= Math.max(5, m.kcal_100 * 0.05));
-    if (twin) { twin.grams = Math.min(2000, twin.grams + it.grams); twin.grams_low += it.grams_low; twin.grams_high += it.grams_high; } else merged.push(it);
+    if (twin) { twin.grams = Math.min(5000, twin.grams + it.grams); twin.grams_low += it.grams_low; twin.grams_high += it.grams_high; } else merged.push(it);
   }
   let options = j.options;
   if (typeof options === 'string') options = options.split(/[,;\/\n]|\s\|\s/);
@@ -505,15 +505,15 @@ function clean(j) {
 // Если ProxyAPI/модель не примет параметр, один раз откатываемся без него и запоминаем (без серии 4xx).
 let REASONING = (process.env.AI_REASONING || 'low').toLowerCase();   // low | medium | high | off
 const AI_MAX_TOKENS = Number(process.env.AI_MAX_TOKENS || 4000);   // с запасом: «размышления» модели тоже тратят этот лимит, иначе ответ обрывается пустым
-const AI_HEDGE_MS = Number(process.env.AI_HEDGE_MS || 15000);     // столько ждём основную модель, потом параллельно спрашиваем запасную
-const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 42000); // общий потолок ожидания ответа
+const AI_HEDGE_MS = Number(process.env.AI_HEDGE_MS || 6500);     // столько ждём основную модель, потом параллельно спрашиваем запасную
+const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 24500); // общий потолок ожидания ответа
 const AI_BASE = (process.env.AI_BASE_URL || 'https://api.proxyapi.ru/v1').replace(/\/$/, '');
 const aiStats = [];   // последние 200 распознаваний: время, размер фото, токены — для админа
 const AI_DETAIL = process.env.AI_DETAIL || 'auto';            // auto | high | low — только для openai/*
 const AI_JSON = process.env.AI_JSON === '1';                     // response_format json_object для openai/* (включить после проверки на ProxyAPI)
 const AI_THINKS = id => /^(openai|google)\//.test(id) && !NO_THINK.has(id);
 const NO_THINK = new Set();   // модели, которые вернули 400 на reasoning_effort — выключаем ТОЛЬКО им, а не всем             // gemini через OpenAI-совместимый API тоже понимает reasoning_effort (иначе «думает» по умолчанию и дорого)
-function aiBody(model, caption, image, withReasoning) {
+function aiBody(model, caption, image, withReasoning, side) {
   const P = image ? PROMPT : PROMPT_TEXT, oai = /^openai\//.test(model.id);
   const img = image && { type: 'image_url', image_url: oai ? { url: image, detail: AI_DETAIL } : { url: image } };
   let messages;
@@ -524,6 +524,10 @@ function aiBody(model, caption, image, withReasoning) {
     const cap = `<caption>${caption}</caption>`;
     messages = [{ role: 'system', content: P }, { role: 'user', content: image ? [img, { type: 'text', text: cap }] : cap }];
   }
+  if (side) {
+    messages.at(-1).content.push({ type: 'text', text: 'Second angle of the SAME plate. Use it for height and depth. Count each food once across both photos.' },
+      { type: 'image_url', image_url: { url: side } });
+  }
   const b = { model: model.id, max_completion_tokens: AI_MAX_TOKENS, messages };
   if (oai && AI_JSON) b.response_format = { type: 'json_object' };
   if (withReasoning && REASONING !== 'off' && AI_THINKS(model.id)) b.reasoning_effort = image ? REASONING : (process.env.AI_REASONING_TEXT || REASONING);
@@ -532,7 +536,7 @@ function aiBody(model, caption, image, withReasoning) {
 async function callAI(body, signal) {
   return fetch(`${AI_BASE}/chat/completions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' }, body });
 }
-// бюджет памяти на висящие распознавания: тело живёт в памяти до 42 с в ~4 копиях (буфер, строка, тело запроса к основной и запасной модели)
+// бюджет памяти на висящие распознавания: тело живёт в памяти до общего таймаута в ~4 копиях (буфер, строка, тело запроса к основной и запасной модели)
 const AI_INFLIGHT_BYTES = Number(process.env.AI_INFLIGHT_MB || 96) * 1048576; let aiInflight = 0;
 async function analyze(req, res) {
   if (!KEY) throw fail(500, 'Сервер не настроен: нет ключа нейросети');
@@ -550,7 +554,8 @@ async function analyze0(req, res) {
   if (me) rate('aiu:' + me.id, LIMIT, 600_000); else rate('aianon:' + ip, 40, 864e5);
   const tIn = now();
   const body = await json(req, 4_000_000);
-  const image = String(body.image || '');
+  const image = String(body.image || ''), side = String(body.side || '');
+  if (side && (!image || !/^data:image\/jpeg;base64,/.test(side) || side.length > 1800000)) throw fail(400, 'Не удалось прочитать фото сбоку');
   const capRaw = String(body.caption || '').replace(/[<>]/g, ''), capMax = image ? 500 : 1000;
   const caption = capRaw.length > capMax ? capRaw.slice(0, 150) + ' … ' + capRaw.slice(-(capMax - 155)) : capRaw;
   if (image && (!/^data:image\/(jpeg|png|webp);base64,/.test(image) || image.length > 3_000_000)) throw fail(400, 'Нужна фотография JPEG/PNG до ~2 МБ');
@@ -559,18 +564,18 @@ async function analyze0(req, res) {
   const d = new Date().toISOString().slice(0, 10); if (d !== aiDay) { aiDay = d; aiCount = 0; aiAnon = 0; }
   if (aiCount >= AI_DAILY || (!me && aiAnon >= AI_DAILY * 0.4)) { console.error('AI daily limit reached'); throw fail(503, 'Сегодня лимит распознаваний исчерпан. Попробуйте завтра.'); }
   aiCount++; if (!me) aiAnon++;
-  const primary = MODELS[body.model] || MODELS.fast, backup = primary === MODELS.gemini ? MODELS.fast : MODELS.gemini;
+  const primary = Object.hasOwn(MODELS, body.model) ? MODELS[body.model] : MODELS.fast, backup = primary === MODELS.gemini ? MODELS.fast : MODELS.gemini;
   const t0 = now();
   // одна попытка у одной модели: никогда не бросает, всегда возвращает итог — так их удобно гонять наперегонки
   async function attempt(model, signal) {
     const ta = now(); let usedReasoning = REASONING !== 'off' && AI_THINKS(model.id);
     try {
-      let r = await callAI(aiBody(model, caption, image, true), signal);
+      let r = await callAI(aiBody(model, caption, image, true, side), signal);
       if (r.status === 400 && usedReasoning) {
         const txt = await r.text();
         if (!/reasoning/i.test(txt)) return { model, status: 400, why: txt.slice(0, 200), ms: now() - ta };
         console.error(`reasoning_effort не поддерживается ${model.id} — выключаю для неё`); NO_THINK.add(model.id); usedReasoning = false;
-        r = await callAI(aiBody(model, caption, image, false), signal);
+        r = await callAI(aiBody(model, caption, image, false, side), signal);
       }
       if (!r.ok) return { model, status: r.status, why: (await r.text().catch(() => '')).slice(0, 200), ms: now() - ta };
       const data = await r.json().catch(e => { if (signal.aborted) throw e; return null; }), ch = data?.choices?.[0];   // обрыв по таймауту — это «нет ответа», а не «битый ответ»
@@ -578,9 +583,11 @@ async function analyze0(req, res) {
       if (!pr) return { model, status: 200, bad: true, why: `пустой/битый ответ, finish=${ch?.finish_reason || '?'}`, ms: now() - ta, usage: data?.usage };
       const cl = clean(pr.j);
       // обрезанный ответ или явный брак — спрашиваем запасную модель, а спасённое держим про запас
+      if (!cl.items.length) return { model, status: 200, bad: true, why: 'нет продуктов', ms: now() - ta };
+      if (image && !pr.j.ref_cm && !caption) cl.confidence = 'low';
       if (pr.truncated || cl.bad) {
         const keep = cl.items.filter(i => i.kcal_100 > 0 || i.role === 'drink' || NOCAL.test(i.name));
-        return { model, status: 200, bad: true, why: `${cl.bad || 'обрезанный JSON'}, finish=${ch?.finish_reason || '?'}`, ms: now() - ta, usage: data?.usage, salvage: keep.length ? { ...cl, items: keep, confidence: 'low' } : null };
+        return { model, status: 200, bad: true, why: `${cl.bad || 'обрезанный JSON'}, finish=${ch?.finish_reason || '?'}`, ms: now() - ta, usage: data?.usage, salvage: keep.length && pr.truncated && !cl.bad ? { ...cl, partial: true, items: keep, confidence: 'low' } : null };
       }
       return { model, ok: true, parsed: cl, usage: data?.usage || {}, usedReasoning, ms: now() - ta };
     } catch (e) { return { model, status: 0, why: e.name === 'AbortError' ? 'нет ответа (таймаут)' : `сеть: ${e.message}`, ms: now() - ta }; }
@@ -606,7 +613,7 @@ async function analyze0(req, res) {
   if (res0?.ok) (res0.model === primary ? cB : cA).abort();   // проигравшего не ждём и не оплачиваем дальше
   for (const f of fails) {
     console.error(`analyze FAIL ${f.model.id} status=${f.status} ${f.ms}ms ${f.why}`);
-    aiStats.push({ at: now(), model: f.model.id, ms: f.ms, ok: false, why: `${f.status ? 'http ' + f.status : ''} ${f.why}`.trim(), kb: Math.round(image.length * 0.75 / 1024), upload_ms: t0 - tIn, prompt: f.usage?.prompt_tokens || 0, out: f.usage?.completion_tokens || 0, reasoning: f.usage?.completion_tokens_details?.reasoning_tokens || 0, effort: REASONING });
+    aiStats.push({ at: now(), model: f.model.id, ms: f.ms, ok: false, why: `${f.status ? 'http ' + f.status : ''} ${f.why}`.trim(), kb: Math.round((image.length + side.length) * 0.75 / 1024), upload_ms: t0 - tIn, prompt: f.usage?.prompt_tokens || 0, out: f.usage?.completion_tokens || 0, reasoning: f.usage?.completion_tokens_details?.reasoning_tokens || 0, effort: REASONING });
   }
   if (!res0?.ok) { const sv = fails.find(f => f.salvage); if (sv) res0 = { ok: true, model: sv.model, parsed: sv.salvage, usage: sv.usage || {}, usedReasoning: false }; }
   if (!res0?.ok) {
@@ -615,16 +622,18 @@ async function analyze0(req, res) {
     if (st.includes(402)) { console.error('proxyapi 402: пополните баланс'); throw fail(503, 'Сервис временно недоступен. Попробуйте позже.'); }
     if (st.includes(429)) throw fail(429, 'Очередь занята. Попробуйте через минуту.');
     if (st.every(x => x === 0)) throw fail(504, 'Нейросеть не ответила. Попробуйте ещё раз.');
+    if (fails.some(f => f.why === 'нет продуктов')) return send(res, 200, { items: [] });
     if (fails.some(f => f.bad)) throw fail(502, 'Нейросеть ответила непонятно. Попробуйте ещё раз.');
     throw fail(502, 'Не получилось распознать. Попробуйте ещё раз.');
   }
   const { parsed, model, usage: u } = res0;
-  const stat = { at: now(), model: model.id, ms: now() - t0, upload_ms: t0 - tIn, kb: Math.round(image.length * 0.75 / 1024),
+  const stat = { at: now(), model: model.id, ms: now() - t0, upload_ms: t0 - tIn, kb: Math.round((image.length + side.length) * 0.75 / 1024),
     prompt: u.prompt_tokens || 0, out: u.completion_tokens || 0, reasoning: u.completion_tokens_details?.reasoning_tokens || 0, effort: res0.usedReasoning ? REASONING : 'off', ok: true, ...(model !== primary ? { fallback: true } : {}) };
   aiStats.push(stat); while (aiStats.length > 200) aiStats.shift();
   console.log(`analyze ${model.id}${stat.fallback ? ' (запасная)' : ''} ${stat.ms}ms upload=${stat.upload_ms}ms ${stat.kb}KB tokens in=${stat.prompt} out=${stat.out} reasoning=${stat.reasoning} effort=${stat.effort}`);
   const { bad: _bad, ...result } = parsed;
-  send(res, 200, { ...result, model: model.label, ms: stat.ms, ...(stat.fallback ? { fallback: true } : {}) });
+  const specified = result.partial ? undefined : specifiedGrams(caption, result.items);
+  send(res, 200, { ...result, specified, model: model.label, ms: stat.ms, ...(stat.fallback ? { fallback: true } : {}) });
 }
 
 /* ---------------- media ---------------- */
@@ -1265,11 +1274,19 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
   '.woff2': 'font/woff2', '.jpg': 'image/jpeg' };
 // Статика: держим в памяти, отдаём с ETag — повторный заход получает 304 без тела
 const staticCache = new Map();
+// При каждом старте процесса меняем версию только если изменилось содержимое оболочки.
+const shellHash = createHash('sha256');
+for (const name of ['index.html', 'config.js', 'calc.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'sw.js',
+  'tokens.css', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',
+  'fonts/onest-latin-wght-normal.woff2', 'fonts/onest-cyrillic-wght-normal.woff2']) shellHash.update(await readFile(join(ROOT, name)));
+const shellVersion = shellHash.digest('hex').slice(0, 20);
 async function staticFile(file) {
   const st = await stat(file); if (!st.isFile()) throw 0;
   const hit = staticCache.get(file);
   if (hit && hit.mtime === st.mtimeMs) return hit;
-  const buf = await readFile(file), etag = '"' + createHash('sha1').update(buf).digest('base64url').slice(0, 20) + '"';
+  let buf = await readFile(file);
+  if (file === join(ROOT, 'sw.js')) buf = Buffer.from(buf.toString().replace('__SHELL_HASH__', shellVersion));
+  const etag = '"' + createHash('sha1').update(buf).digest('base64url').slice(0, 20) + '"';
   const v = { buf, etag, mtime: st.mtimeMs }; staticCache.set(file, v); return v;
 }
 async function serveStatic(req, res, url) {
@@ -1349,13 +1366,7 @@ try {
 } catch (e) { console.error('coach init', e.message); }
 const nf = v => Math.round(v).toLocaleString('ru-RU');
 const lit = ml => String(Math.round(ml / 100) / 10).replace('.', ',');
-function dayStatsOf(data, date) {
-  const day = data.days?.[date] || {}, s = data.settings || {}, prof = data.profile || {}, t = { kcal: 0, p: 0 };
-  for (const m of objs(day.meals)) for (const it of objs(m.items)) { const x = itemTotals(it); t.kcal += x.kcal; t.p += x.p; }
-  const h = (data.health || {})[date] || {};
-  let bonus = 0; try { bonus = HFCalc.dayBonus({ ...prof, weight: +prof.weight || 75 }, objs(day.acts), +day.steps || +h.steps || 0, +h.active_kcal || 0).kcal; } catch {}
-  return { meals: objs(day.meals).length, kcal: t.kcal, p: t.p, goal: (+s.goal || 2000) + bonus, pGoal: +s.p || 120, water: +day.water || 0, waterGoal: +s.waterGoal || 2000 };
-}
+const dayStatsOf = HFCalc.dayStats;
 const shiftDay = (k, n) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 function coachEvening(u, date, weekly) {
   let data = null; try { data = u.sync_digest ? JSON.parse(u.sync_digest) : null; } catch {}

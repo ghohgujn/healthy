@@ -15,8 +15,6 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- шрифт со своего сервера: без запроса к Google из России, кириллица грузится первой -->
   <link rel="preload" href="/fonts/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/tokens.css">
-  <link rel="stylesheet" href="/app.css">
   <script>
     /* страховка запуска: если что-то сломалось, вместо пустого экрана — понятное сообщение и кнопка «Обновить» */
     (function () {
@@ -32,11 +30,14 @@
         d.innerHTML = '<b style="font-size:20px">Приложение не запустилось</b><span>Проверьте интернет и обновите страницу.</span><button style="min-height:48px;padding:0 24px;border:0;border-radius:999px;background:#1d1f24;color:#fff;font:inherit;font-weight:700">Обновить</button><small style="opacity:.55;word-break:break-word"></small>';
         d.querySelector('small').textContent = errs.slice(0, 2).join(' · ');
         d.querySelector('button').onclick = function () { location.reload(); };
-        document.body.appendChild(d);
+        (document.body || document.documentElement).appendChild(d);
+        window.addEventListener('hf-ready', function () { d.remove(); }, { once: true });
       }, 7000);
     })();
   </script>
-  <script src="/config.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/config.js"></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -141,6 +142,7 @@
 
       <section class="meals" aria-labelledby="mealsTitle">
         <div class="meals-head"><h2 id="mealsTitle" class="h2 meals-title">Приёмы пищи</h2>
+          <button class="link-btn" id="manualMeal">+ Вручную</button>
           <button class="day-share" id="shareDay" hidden><svg aria-hidden="true"><use href="#i-grid"/></svg>Выложить день</button></div>
         <ul class="meal-list" id="mealList"></ul>
         <div class="empty" id="mealsEmpty">
@@ -307,7 +309,7 @@
     <div class="cam-bar">
       <button class="cam-side" id="camGallery" aria-label="Выбрать фото из галереи"><svg><use href="#i-image"/></svg><span>Галерея</span></button>
       <button class="shutter" id="camShutter" aria-label="Сделать снимок"><span></span></button>
-      <span class="cam-side cam-side-ghost" aria-hidden="true"></span>
+      <button class="cam-side" id="nativeShot"><svg><use href="#i-camera"/></svg><span>Камера<br>телефона</span></button>
     </div>
   </div>
 
@@ -326,12 +328,16 @@
           <div class="think" id="think" hidden><span class="think-ico" aria-hidden="true"><svg><use href="#i-mic"/></svg></span><p class="think-quote" id="thinkQuote"></p><span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
           <p class="h2">Считаю…</p>
           <p class="sub" id="loadingHint">Определяю продукты и вес. Обычно 5–15 секунд.</p>
-          <button class="btn btn-ghost btn-sm" id="cancelAnalyze">Отменить</button>
+          <button class="btn btn-ghost btn-sm" id="manualWait">Ввести вручную</button>
+          <button class="link-btn" id="returnDraft" hidden>Вернуть расчёт</button>
+          <button class="link-btn" id="cancelAnalyze">Отменить</button>
         </div>
 
         <div class="error" id="mealError" hidden>
           <p class="h2">Что-то пошло не так</p>
           <p class="sub" id="mealErrorText"></p>
+          <button class="btn btn-primary" id="manualFail">Ввести вручную</button>
+          <button class="link-btn" id="restoreDraft" hidden>Вернуть расчёт</button>
           <div class="row-btns">
             <button class="btn btn-ghost" id="retryBtn"><svg><use href="#i-refresh"/></svg>Ещё раз</button>
             <button class="btn btn-ghost" id="retakeBtn"><svg><use href="#i-camera"/></svg>Переснять</button>
@@ -348,6 +354,22 @@
             <div class="total"><i style="--c: var(--color-carb)"></i><b id="tC">0</b><span>углев.</span></div>
           </div>
 
+          <section class="mass-block">
+            <label class="mass-row"><span><b>Вес всей порции</b><small class="sub" id="massHint"></small></span><input id="fullGrams" class="input" type="text" inputmode="decimal" enterkeyhint="done" aria-label="Вес полной порции, г"><b>г</b></label>
+            <button type="button" class="link-btn" id="sideShot">+ Фото сбоку для оценки высоты</button>
+            <input id="sideInput" type="file" accept="image/*" hidden>
+            <details id="pieceCalc"><summary>Посчитать по штукам</summary>
+              <div class="mass-row"><input id="pieces" class="input" inputmode="numeric" placeholder="шт." aria-label="Количество штук"> × <input id="pieceGrams" class="input" inputmode="decimal" placeholder="г / шт." aria-label="Вес одной штуки, г"><button id="applyPieces" class="btn btn-ghost btn-sm">Применить</button></div>
+            </details>
+          </section>
+          <div class="portion" role="radiogroup" aria-labelledby="portionLbl">
+            <span class="field-label" id="portionLbl">Сколько съели</span>
+            <div class="seg portion-seg" id="portion"></div>
+          </div>
+
+          <ul class="items" id="items"></ul>
+
+          <button class="link-btn" id="manualAdd">+ Продукт по этикетке</button>
           <div class="question" id="question" hidden>
             <p class="q-text" id="qText"></p>
             <div class="chips" id="qOptions"></div>
@@ -360,16 +382,14 @@
               <button class="refine-go" id="reanalyze" type="button" aria-label="Пересчитать с подсказкой"><svg><use href="#i-refresh"/></svg></button>
             </div>
             <div class="refine-chips" id="refineChips" role="group" aria-label="Быстрые подсказки">
-              <button type="button">без масла</button><button type="button">жарено на масле</button><button type="button">порция больше</button><button type="button">порция меньше</button><button type="button">с соусом</button><button type="button">без хлеба</button>
+              <button data-set="oil">без масла</button><button data-set="oil">на масле</button>
+              <button data-set="sauce">с соусом</button><button data-set="sauce">без соуса</button>
+              <button data-set="bread">без хлеба</button><button data-set="bread">с хлебом</button>
+              <button data-set="sugar">без сахара</button><button data-set="sugar">с сахаром</button>
+              <button data-set="cook">на пару</button><button data-set="cook">запечено</button>
+              <button data-set="plate">тарелка 20 см</button><button data-set="plate">тарелка 26 см</button>
             </div>
           </div>
-          <div class="portion" role="radiogroup" aria-labelledby="portionLbl">
-            <span class="field-label" id="portionLbl">Сколько съели</span>
-            <div class="seg portion-seg" id="portion"></div>
-          </div>
-
-          <ul class="items" id="items"></ul>
-
           <p class="conf-note" id="confNote" hidden><svg aria-hidden="true"><use href="#i-alert"/></svg>Нейросеть не уверена в составе — проверьте граммы</p>
           <button class="report-link" id="reportMeal" type="button"><svg aria-hidden="true"><use href="#i-alert"/></svg>Посчитано неточно? Сообщить</button>
         </div>
@@ -382,6 +402,25 @@
     </section>
   </div>
 
+  <div class="sheet-wrap" id="labelSheet" hidden>
+    <div class="scrim" data-close></div>
+    <form class="sheet" id="labelForm" role="dialog" aria-modal="true" aria-labelledby="labelTitle">
+      <div class="sheet-head"><h2 class="h2" id="labelTitle">Продукт вручную</h2><button class="icon-btn" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body">
+        <label class="field"><span class="field-label">Название</span><input class="input" name="product" required maxlength="60" placeholder="Йогурт"></label>
+        <label class="field"><span class="field-label">Съедено, г</span><input class="input" name="grams" required inputmode="decimal" placeholder="150"></label>
+        <p class="h3">На 100 г</p>
+        <div class="label-grid">
+          <label class="field">ккал<input class="input" name="kcal_100" inputmode="decimal" placeholder="авто"></label>
+          <label class="field">Белки, г<input class="input" name="p_100" inputmode="decimal" required></label>
+          <label class="field">Жиры, г<input class="input" name="f_100" inputmode="decimal" required></label>
+          <label class="field">Углеводы, г<input class="input" name="c_100" inputmode="decimal" required></label>
+        </div>
+        <p id="labelError" class="form-err" role="alert"></p>
+      </div>
+      <footer class="sheet-foot"><button class="btn btn-primary" type="submit">Применить</button></footer>
+    </form>
+  </div>
   <!-- Еда голосом -->
   <div class="sheet-wrap" id="voiceSheet" hidden>
     <div class="scrim" data-close></div>
@@ -681,12 +720,12 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="/calc.js"></script>
-  <script src="/app.js"></script>
-  <script src="/social.js"></script>
-  <script src="/share.js"></script>
-  <script src="/onboarding.js"></script>
-  <script src="/posts.js"></script>
-  <script src="/reports.js"></script>
+  <script defer src="/calc.js"></script>
+  <script defer src="/app.js"></script>
+  <script defer src="/social.js"></script>
+  <script defer src="/share.js"></script>
+  <script defer src="/onboarding.js"></script>
+  <script defer src="/posts.js"></script>
+  <script defer src="/reports.js"></script>
 </body>
 </html>

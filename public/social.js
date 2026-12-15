@@ -18,16 +18,21 @@
     // Safari иногда рвёт запрос с Blob в теле («Load failed») — отправляем байтами
     if (opts.body instanceof Blob) { o.body = new Uint8Array(await opts.body.arrayBuffer()); o.headers['Content-Type'] = (opts.body.type || 'application/octet-stream').split(';')[0]; }
     else if (opts.body !== undefined) { o.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body); o.headers['Content-Type'] = 'application/json'; }
-    let r;
+    let r, data;
     for (let attempt = 0; ; attempt++) {
-      try { r = await fetch(path, o); break; }
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), path === '/api/me' ? 5000 : o.method === 'GET' ? 12000 : 35000);
+      try {
+        r = await fetch(path, { ...o, signal: ctrl.signal });
+        data = await r.json();
+        break;
+      }
       catch (e) {
         if (attempt < 1 && (o.method === 'GET' || path === '/api/media')) { await new Promise(res => setTimeout(res, 800)); continue; }
         logError(path, e);
         throw Object.assign(new Error('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.'), { network: true });
-      }
+      } finally { clearTimeout(timer); }
     }
-    const data = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(data.error || 'Нет связи с сервером'), { status: r.status });
     return data;
   }
@@ -59,12 +64,12 @@
 
   /* ================= account ================= */
   async function boot() {
-    if (DEMO) { try { me = (await api('/api/me')).me; } catch { me = null; } if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(); HF.render(); } renderAuth(); renderAccountCard(); renderHealthCard(); if (me) refreshSocial(); return; }
+    if (DEMO) { try { me = (await api('/api/me')).me; } catch { me = null; } if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(false); HF.render(); } renderAuth(); renderAccountCard(); renderHealthCard(); if (me) refreshSocial(); return; }
     try { me = (await api('/api/me')).me; } catch { me = null; }
     // имя из аккаунта, если в профиле на телефоне его ещё нет
-    if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(); HF.render(); }
+    if (me && !HF.db.profile.name && me.name) { HF.db.profile.name = me.name; HF.save(false); HF.render(); }
     renderAuth(); renderAccountCard(); renderHealthCard();
-    if (me) { await refreshSocial(); pullHealth(); restoreIfEmpty(); syncPush(true); route(); window.HFShare?.afterAuth();
+    if (me) { refreshSocial(); restoreIfEmpty().then(pullHealth); syncPush(true); route(); window.HFShare?.afterAuth();
       // первый запуск с экрана «Домой» на iPhone — тот самый момент, когда уведомления наконец можно включить
       if (standalone) maybeAskPush('standalone', 2500); else if (friends.length) maybeAskPush('start', 6000); }
     // пришёл по ссылке друга без аккаунта — сразу экран «вас зовут», даже если онбординг уже проходили на этом телефоне
@@ -202,26 +207,44 @@
   /* ================= cloud backup ================= */
   let syncT;
   let syncDirty = false;
-  function onSave() { if (!me || DEMO) return; syncDirty = true; clearTimeout(syncT); syncT = setTimeout(() => { syncDirty = false; syncUp(); }, 1500); schedulePush(); }
+  function onSave() {
+    if (DEMO) return;
+    lsSet('hf.pending', '1');
+    if (!me || (HF.db.owner && HF.db.owner !== me.id)) return;
+    syncDirty = true; clearTimeout(syncT); syncT = setTimeout(() => { syncDirty = false; syncUp(); }, 1500); schedulePush(); }
   // свернули или закрыли приложение — досылаем сразу, не дожидаясь таймера (иначе тренер и второй телефон не увидят последнюю запись)
   const flushSync = () => { if (syncDirty && me) { syncDirty = false; clearTimeout(syncT); syncUp(); } };
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushSync(); });
   addEventListener('pagehide', flushSync);
-  async function syncUp() {
+  let writing = Promise.resolve();
+  function syncUp() {
+    const uid = me?.id;
+    writing = writing.then(() => uid && uid === me?.id && writeDiary(uid));
+    return writing;
+  }
+  async function writeDiary(uid) {
     const el = $('#syncInfo');
     try {
       await HF.hydrated;   // пока превью не подгрузились с телефона, в облако не пишем — иначе копия ушла бы без фото
+      if (me?.id !== uid || HF.db.owner !== uid) return;
       // фото старше 30 дней в облако не шлём — иначе за пару месяцев копия упирается в лимит
       await putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) });
+      if (!syncDirty && me?.id === uid) lsSet('hf.pending', '0');
       if (el) el.textContent = `Копия сохранена ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
-    } catch (e) { if (el) el.textContent = `Копия не сохранилась: ${e.message}`; }
+    } catch (e) { if (me?.id === uid) { syncDirty = true; lsSet('hf.pending', '1'); } if (el) el.textContent = `Копия не сохранилась: ${e.message}`; }
   }
   // Облачная копия с версией: сервер принимает запись, только если с прошлого раза её никто не перезаписал.
   // Записал другой телефон — забираем его копию, объединяем со своей и отправляем уже общую.
   const syncAt = () => +(lsGet('hf.syncAt') || 0);
   async function putSync(copy, tries = 0) {
-    const r = await fetch('/api/sync', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': String(syncAt()) }, body: JSON.stringify(copy) });
-    const j = await r.json().catch(() => ({}));
+    if (!me || me.id !== copy.owner || (HF.db.owner && HF.db.owner !== me.id)) throw new Error('Смена пользователя');
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 25000);
+    let r, j;
+    try {
+      r = await fetch('/api/sync', { method: 'PUT', signal: ctrl.signal, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': String(syncAt()) }, body: JSON.stringify(copy) });
+      j = await r.json();
+    } finally { clearTimeout(timer); }
+    if (me?.id !== copy.owner) throw new Error('Смена пользователя');
     if (r.status === 409 && tries < 2) { await pullMerge(true); return putSync({ ...HF.db, owner: me.id, days: trimThumbs(HF.db) }, tries + 1); }
     if (!r.ok) throw new Error(j.error || 'Нет связи с сервером');
     lsSet('hf.syncAt', String(j.at || 0));
@@ -229,18 +252,19 @@
   const trimThumbs = db => { const cut = Date.now() - 30 * 864e5, days = {}; for (const [k, d] of Object.entries(db.days)) days[k] = { ...d, meals: d.meals.map(m => m.time < cut ? { ...m, thumb: '' } : m) }; return days; };
   // подтянуть правки с другого устройства (дёшево: сервер отвечает «без изменений», если копия не менялась)
   async function pullMerge(force) {
-    if (!me || DEMO) return;
+    if (!me || DEMO || HF.db.owner !== me.id) return;
+    const uid = me.id;
     try {
       await HF.hydrated;
       const r = await api(`/api/sync?since=${force ? 0 : syncAt()}`);
-      if (r.unchanged || !r.data) return;
+      if (me?.id !== uid || r.unchanged || !r.data || r.at < syncAt()) return;
       if (r.data.owner && r.data.owner !== me.id) return;
-      const before = JSON.stringify(HF.db.days);
-      HF.db = HF.mergeDb(HF.db, r.data); HF.db.owner = me.id; lsSet('hf.syncAt', String(r.at || 0)); HF.save();
-      if (JSON.stringify(HF.db.days) !== before) HF.render();
+      HF.db = HF.mergeDb(HF.db, r.data); HF.db.owner = me.id;
+      lsSet('hf.syncAt', String(r.at || 0)); HF.save(false); HF.render();
     } catch {}
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pullMerge(false); });
+  addEventListener('online', () => { if (!me || HF.db.owner !== me.id) boot(); else if (lsGet('hf.pending') === '1') onSave(); });
   // Новый аккаунт на телефоне, где был дневник другого аккаунта, — начинаем с чистого дневника.
   function claimDiary() {
     if (HF.db.owner && HF.db.owner !== me.id) { const name = HF.db.profile.name; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.render(); }
@@ -248,20 +272,27 @@
   }
   // При входе: если на телефоне дневник другого аккаунта — заменяем облачным; иначе объединяем записи двух устройств.
   async function restoreIfEmpty() {
+    const uid = me?.id; if (!uid) return;
     try {
       await HF.hydrated;
-      const r = await api('/api/sync'), local = HF.db; lsSet('hf.syncAt', String(r.at || 0));
-      const foreign = local.owner && local.owner !== me.id;
-      if (!r.data) { if (foreign) { HF.db = HF.validDb({ days: {} }); HF.db.owner = me.id; HF.save(); HF.render(); } else { local.owner = me.id; syncUp(); } return; }
-      const next = foreign ? HF.validDb(r.data) : HF.mergeDb(local, r.data); if (!next) return;
-      next.owner = me.id;
+      const since = HF.db.owner === uid ? syncAt() : 0;
+      const r = await api('/api/sync?since=' + since), local = HF.db;
+      if (me?.id !== uid || (since && syncAt() !== since)) return;
+      if (r.unchanged) {
+        if (lsGet('hf.pending') === '1') onSave();
+        return;
+      }
+      const foreign = local.owner && local.owner !== uid;
+      const next = foreign ? HF.validDb(r.data || { days: {} }) : r.data ? HF.mergeDb(local, r.data) : local;
+      if (!next) return;
       const count = db => Object.values(db.days).reduce((a, d) => a + d.meals.length, 0);
       const added = count(next) - (foreign ? 0 : count(local));
-      HF.db = next; HF.save(); HF.render(); syncUp();
-      // без «Отменить»: вернуть чужой дневник значило бы отправить его в облако этого аккаунта
+      next.owner = uid; HF.db = next; HF.save(false); HF.render();
+      lsSet('hf.syncAt', String(r.at || 0));
+      if (!foreign && (!since || lsGet('hf.pending') === '1')) onSave();
       if (foreign) HF.toast('Загружен дневник этого аккаунта');
       else if (added > 0) HF.toast(`Из облака добавлено приёмов пищи: ${added}`);
-    } catch {}
+    } catch (e) { logError('restore', e); }
   }
 
   /* ================= «Здоровье» ================= */
@@ -270,11 +301,17 @@
     if (!me) return;
     try {
       const from = HF.keyOf(new Date(Date.now() - 60 * 864e5));
-      const r = await api('/api/health?from=' + from);
+      const uid = me.id, r = await api('/api/health?from=' + from);
+      if (me?.id !== uid || HF.db.owner !== uid) return;
       healthLast = r.last || null;
       HF.db.health ||= {};
-      for (const d of r.days) HF.db.health[d.date] = { steps: d.steps || 0, active_kcal: d.active_kcal || 0 };
-      HF.save(); HF.render();
+      let changed = false;
+      for (const d of r.days) {
+        const old = HF.db.health[d.date];
+        if (old?.steps === (d.steps || 0) && old?.active_kcal === (d.active_kcal || 0)) continue;
+        HF.db.health[d.date] = { steps: d.steps || 0, active_kcal: d.active_kcal || 0 }; changed = true;
+      }
+      if (changed) { HF.save(); HF.render(); }
     } catch {}
   }
   setInterval(() => { if (me && !document.hidden) pullHealth(); }, 10 * 60 * 1000);
