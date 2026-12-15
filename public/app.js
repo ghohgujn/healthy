@@ -22,7 +22,7 @@
           name: String(i.name || 'Продукт'), role: ['food', 'drink', 'sauce'].includes(i.role) ? i.role : 'food',
           fat: ['none', 'light', 'heavy', 'included'].includes(i.fat) ? i.fat : 'none',
           grams: clamp(i.grams, 0, 5000), kcal_100: clamp(i.kcal_100, 0, 900), p_100: clamp(i.p_100, 0, 100), f_100: clamp(i.f_100, 0, 100), c_100: clamp(i.c_100, 0, 100),
-          ...(+i.g0 > 0 ? { g0: +i.g0 } : {}),
+          ...(+i.g0 > 0 ? { g0: +i.g0 } : {}), ...(+i.ai_g > 0 ? { ai_g: clamp(i.ai_g, 0, 5000) } : {}),
         })),
       }));
       const acts = (Array.isArray(v.acts) ? v.acts : []).filter(a => a && HFCalc.ACTIVITIES[a.type]).map(a => ({
@@ -472,6 +472,22 @@
     ],
   };
 
+  /* Память порций: сколько человек на самом деле ест того или иного блюда.
+     Берём только продукты, где он заметно поправил граммы ИИ, — это его подтверждённый вес полной порции.
+     Самое свежее значение по каждому названию, до 20 названий: модель использует их как подсказку. */
+  function portionHistory() {
+    const cut = Date.now() - 120 * 864e5, seen = new Map();
+    const meals = Object.values(db.days).flatMap(d => d.meals).filter(m => m.time >= cut).sort((a, b) => b.time - a.time);
+    for (const m of meals) for (const it of m.items) {
+      if (seen.size >= 20) break;
+      const key = it.name.trim().toLowerCase(); if (!it.ai_g || seen.has(key)) continue;
+      const full = it.g0 || it.grams / (m.portion || 1);
+      if (Math.abs(full - it.ai_g) < Math.max(10, it.ai_g * 0.15)) continue;
+      seen.set(key, { name: it.name, g: Math.round(full) });
+    }
+    return [...seen.values()];
+  }
+
   async function analyze() {
     abortAnalysis();
     const my = ++reqSeq, ctrl = new AbortController(), d = draft;
@@ -494,13 +510,14 @@
       } else {
         const r = await fetch(API, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
-          body: JSON.stringify({ image: d.image, caption: d.caption, model: db.settings.model }),
+          body: JSON.stringify({ image: d.image, caption: d.caption, model: db.settings.model, history: portionHistory(), plate: +db.settings.plate || 0 }),
         });
         data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.error || 'Сервер не ответил. Попробуйте ещё раз.');
       }
       if (my !== reqSeq || d !== draft) return; // stale response
       if (!data.items || !data.items.length) throw new Error(d.image ? 'Не вижу еды на фото. Сфотографируйте тарелку сверху, целиком.' : 'Не нашёл еды в описании. Напишите блюда и примерное количество.');
+      for (const it of data.items) it.ai_g = it.grams;   // исходная оценка ИИ: по ней видно, насколько человек её поправил
       Object.assign(d, { items: data.items, portion: 1, ai: JSON.parse(JSON.stringify(data.items)), question: data.question || '', options: data.options || [], model: data.model, confidence: data.confidence });
       renderDraft(); showState('result'); $('#saveMeal').focus();
     } catch (err) {

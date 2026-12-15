@@ -513,21 +513,32 @@ const AI_DETAIL = process.env.AI_DETAIL || 'auto';            // auto | high | l
 const AI_JSON = process.env.AI_JSON === '1';                     // response_format json_object для openai/* (включить после проверки на ProxyAPI)
 const AI_THINKS = id => /^(openai|google)\//.test(id) && !NO_THINK.has(id);
 const NO_THINK = new Set();   // модели, которые вернули 400 на reasoning_effort — выключаем ТОЛЬКО им, а не всем             // gemini через OpenAI-совместимый API тоже понимает reasoning_effort (иначе «думает» по умолчанию и дорого)
-function aiBody(model, caption, image, withReasoning) {
+function aiBody(model, caption, image, withReasoning, ctx = '') {
   const P = image ? PROMPT : PROMPT_TEXT, oai = /^openai\//.test(model.id);
   const img = image && { type: 'image_url', image_url: oai ? { url: image, detail: AI_DETAIL } : { url: image } };
   let messages;
   if (P.includes('{caption}')) {   // старый промпт с подстановкой; функция-замена — чтобы «$`» в подписи не размножало промпт
-    const text = P.replace('{caption}', () => caption);
+    const text = P.replace('{caption}', () => caption + ctx);
     messages = [{ role: 'user', content: image ? [{ type: 'text', text }, img] : [{ type: 'text', text }] }];
   } else {                         // статичный system-промпт (одинаковый префикс → prompt caching), переменная часть — в конце
-    const cap = `<caption>${caption}</caption>`;
+    const cap = `<caption>${caption}</caption>${ctx}`;
     messages = [{ role: 'system', content: P }, { role: 'user', content: image ? [img, { type: 'text', text: cap }] : cap }];
   }
   const b = { model: model.id, max_completion_tokens: AI_MAX_TOKENS, messages };
   if (oai && AI_JSON) b.response_format = { type: 'json_object' };
   if (withReasoning && REASONING !== 'off' && AI_THINKS(model.id)) b.reasoning_effort = image ? REASONING : (process.env.AI_REASONING_TEXT || REASONING);
   return JSON.stringify(b);
+}
+// Личные подсказки с телефона: обычные порции человека (после его правок) и диаметр его тарелки.
+// Это данные пользователя — чистим от разметки и ограничиваем объём, чтобы не раздувать запрос.
+function personalContext(body, withPhoto) {
+  const rows = (Array.isArray(body.history) ? body.history : []).slice(0, 20)
+    .map(h => ({ name: String(h?.name || '').replace(/[<>;:\n\r]/g, ' ').trim().slice(0, 40), g: Math.round(+h?.g) }))
+    .filter(h => h.name && h.g >= 5 && h.g <= 2000);
+  let out = rows.length ? `\n<history>${rows.map(h => `${h.name}: ${h.g} g`).join('; ')}</history>` : '';
+  const plate = Math.round(+body.plate);
+  if (withPhoto && plate >= 12 && plate <= 40) out += `\n<plate>${plate}</plate>`;
+  return out;
 }
 async function callAI(body, signal) {
   return fetch(`${AI_BASE}/chat/completions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' }, body });
@@ -555,6 +566,7 @@ async function analyze0(req, res) {
   const caption = capRaw.length > capMax ? capRaw.slice(0, 150) + ' … ' + capRaw.slice(-(capMax - 155)) : capRaw;
   if (image && (!/^data:image\/(jpeg|png|webp);base64,/.test(image) || image.length > 3_000_000)) throw fail(400, 'Нужна фотография JPEG/PNG до ~2 МБ');
   if (!image && caption.trim().length < 2) throw fail(400, 'Опишите, что вы съели');
+  const ctx = personalContext(body, !!image);
   // считаем только запросы, которые действительно уйдут в нейросеть: пустые и битые лимит не съедают
   const d = new Date().toISOString().slice(0, 10); if (d !== aiDay) { aiDay = d; aiCount = 0; aiAnon = 0; }
   if (aiCount >= AI_DAILY || (!me && aiAnon >= AI_DAILY * 0.4)) { console.error('AI daily limit reached'); throw fail(503, 'Сегодня лимит распознаваний исчерпан. Попробуйте завтра.'); }
@@ -565,12 +577,12 @@ async function analyze0(req, res) {
   async function attempt(model, signal) {
     const ta = now(); let usedReasoning = REASONING !== 'off' && AI_THINKS(model.id);
     try {
-      let r = await callAI(aiBody(model, caption, image, true), signal);
+      let r = await callAI(aiBody(model, caption, image, true, ctx), signal);
       if (r.status === 400 && usedReasoning) {
         const txt = await r.text();
         if (!/reasoning/i.test(txt)) return { model, status: 400, why: txt.slice(0, 200), ms: now() - ta };
         console.error(`reasoning_effort не поддерживается ${model.id} — выключаю для неё`); NO_THINK.add(model.id); usedReasoning = false;
-        r = await callAI(aiBody(model, caption, image, false), signal);
+        r = await callAI(aiBody(model, caption, image, false, ctx), signal);
       }
       if (!r.ok) return { model, status: r.status, why: (await r.text().catch(() => '')).slice(0, 200), ms: now() - ta };
       const data = await r.json().catch(e => { if (signal.aborted) throw e; return null; }), ch = data?.choices?.[0];   // обрыв по таймауту — это «нет ответа», а не «битый ответ»
