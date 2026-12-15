@@ -343,11 +343,34 @@
       img.src = url;
     });
   }
+  // Уменьшение в несколько шагов по ~½: одно резкое сжатие 4032 → 1280 px даёт «мыло» и ступеньки на краях
   function toJpeg(src, w, h, max, q) {
-    const s = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
-    c.width = Math.round(w * s); c.height = Math.round(h * s);
-    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    const s = Math.min(1, max / Math.max(w, h)), tw = Math.round(w * s), th = Math.round(h * s);
+    let cur = src, cw = w, ch = h;
+    while (cw / 2 >= tw * 1.05) {
+      const c = document.createElement('canvas'); c.width = Math.round(cw / 2); c.height = Math.round(ch / 2);
+      const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cur, 0, 0, c.width, c.height);
+      cur = c; cw = c.width; ch = c.height;
+    }
+    const c = document.createElement('canvas'); c.width = tw; c.height = th;
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cur, 0, 0, tw, th);
     return c.toDataURL('image/jpeg', q);
+  }
+  // Фото для нейросети: 1024 px, качество 0,85 — резко и быстро грузится (~150–250 КБ)
+  const PHOTO_PX = 1024, PHOTO_Q = 0.85;
+  const photoPair = (src, w, h) => [toJpeg(src, w, h, PHOTO_PX, PHOTO_Q), toJpeg(src, w, h, 320, 0.7)];
+  // Резкость кадра: дисперсия лапласиана по уменьшенной серой копии — чем больше, тем чётче края
+  function sharpness(src, w, h) {
+    const W = 160, H = Math.max(1, Math.round(h * W / w)), c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data, g = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+    let sum = 0, sq = 0, n = 0;
+    for (let y = 1; y < H - 1; y++) for (let x0 = 1; x0 < W - 1; x0++) {
+      const i = y * W + x0, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - W] - g[i + W];
+      sum += l; sq += l * l; n++;
+    }
+    return n ? sq / n - (sum / n) ** 2 : 0;
   }
 
   /* ---------- camera ---------- */
@@ -358,7 +381,7 @@
     if (cam.stream && cam.stream.getVideoTracks().some(t => t.readyState === 'live')) return;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'Unsupported' });
     cam.stream = await navigator.mediaDevices.getUserMedia({
-      audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } },
     });
     video.srcObject = cam.stream;
     await video.play().catch(() => {});
@@ -366,20 +389,20 @@
     track.addEventListener('ended', () => { if (!camEl.hidden && !camEl.classList.contains('shot')) { cam.stream = null; showResume(); } });
     $('#camResume').hidden = true; $('#camShutter').disabled = false;
     const caps = track.getCapabilities ? track.getCapabilities() : {};
+    // постоянный автофокус, если камера умеет (Android); иначе кадр может застыть с фокусом «на бесконечность»
+    if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
     $('#camTorch').hidden = !caps.torch; cam.torch = false; $('#camTorch').setAttribute('aria-pressed', 'false');
   }
   function stopStream() {
     cam.stream?.getTracks().forEach(t => t.stop());
     cam.stream = null; video.srcObject = null;
   }
-  // iOS не запоминает разрешение на камеру для сайтов и приложений с экрана «Домой» — спрашивает при
-  // каждом запуске. Если доступа сейчас нет, открываем системный выбор «Снять фото / Медиатека»: он работает без всяких запросов.
-  // Решение принимаем синхронно (иначе iOS не даст открыть камеру), поэтому состояние узнаём заранее.
+  // iPhone: камера браузера (getUserMedia) берёт только широкий объектив без макро и плохо фокусируется вблизи —
+  // тарелка выходит мыльной. Системная камера iOS сама переключает объективы и фокус, фото полного разрешения.
+  // Открываем её напрямую; вызов обязан быть синхронным в обработчике касания, иначе iOS его заблокирует.
   const iOSDevice = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  let camPerm = 'unknown';
-  try { navigator.permissions?.query({ name: 'camera' }).then(st => { camPerm = st.state; st.onchange = () => { camPerm = st.state; }; }, () => {}); } catch {}
   async function openCamera() {
-    if (iOSDevice && camPerm !== 'granted') { $('#photoInput').click(); return; }   // системное меню: «Снять фото» или «Медиатека»
+    if (iOSDevice) { $('#cameraInput').click(); return; }
     camEl.classList.remove('shot'); $('#camFrozen').hidden = true; $('#camFallback').hidden = true; $('#camResume').hidden = true;
     $('#camShutter').disabled = false; video.hidden = false; $('.cam-frame').hidden = false;
     $('#camHint').textContent = 'Вся тарелка в кадре, снимайте сверху';
@@ -408,11 +431,36 @@
     catch { cam.torch = false; }
     $('#camTorch').setAttribute('aria-pressed', String(cam.torch));
   };
-  $('#camShutter').onclick = () => {
+  // Снимок: где можно — настоящее фото с сенсора (ImageCapture, Android Chrome: полное разрешение и автофокус).
+  // Иначе — серия из 4 кадров за ~0,3 с и самый резкий из них: дрожание руки в момент нажатия больше не смазывает фото.
+  async function grabPhoto() {
+    const track = cam.stream?.getVideoTracks()[0];
+    if (track && 'ImageCapture' in window) {
+      try {
+        const blob = await Promise.race([new ImageCapture(track).takePhoto(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 2500))]);
+        const img = await loadImage(blob);
+        return photoPair(img, img.naturalWidth, img.naturalHeight);
+      } catch { /* не вышло — берём лучший кадр из видео */ }
+    }
+    const w = video.videoWidth, h = video.videoHeight;
+    let best = null, bestScore = -1;
+    for (let i = 0; i < 4; i++) {
+      if (i) await new Promise(r => setTimeout(r, 90));
+      const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(video, 0, 0, w, h);
+      const score = sharpness(c, w, h); if (score > bestScore) { bestScore = score; best = c; }
+    }
+    return photoPair(best, w, h);
+  }
+  $('#camShutter').onclick = async () => {
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h) { toast('Камера ещё запускается'); return; }
-    const image = toJpeg(video, w, h, 1024, 0.8), thumb = toJpeg(video, w, h, 320, 0.7);
+    if ($('#camShutter').disabled) return;
+    $('#camShutter').disabled = true;
     const fl = document.createElement('div'); fl.className = 'flash'; camEl.appendChild(fl); setTimeout(() => fl.remove(), 300);
+    let image, thumb;
+    try { [image, thumb] = await grabPhoto(); }
+    catch { $('#camShutter').disabled = false; toast('Не удалось снять. Попробуйте ещё раз.'); return; }
+    if (camEl.hidden) return;   // окно камеры закрыли, пока снимали
     $('#camFrozen').src = thumb; $('#camFrozen').hidden = false; camEl.classList.add('shot');
     stopStream();
     setTimeout(() => { closeDialog(camEl); startAnalysis(image, thumb); }, 180);
@@ -429,7 +477,7 @@
     let img;
     try { img = await loadImage(file); } catch { toast('Не удалось открыть фото. Попробуйте JPEG или PNG.'); return; }
     if (!camEl.hidden) closeCamera();
-    startAnalysis(toJpeg(img, img.naturalWidth, img.naturalHeight, 1024, 0.8), toJpeg(img, img.naturalWidth, img.naturalHeight, 320, 0.7));
+    startAnalysis(...photoPair(img, img.naturalWidth, img.naturalHeight));
   }
   $('#photoInput').addEventListener('change', onFile);
   $('#cameraInput').addEventListener('change', onFile);

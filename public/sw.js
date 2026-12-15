@@ -1,10 +1,16 @@
-// Healthy Fit — service worker: пуш-уведомления + запасная копия оболочки приложения для работы без сети.
-// Всегда сначала сеть (обновления приходят сразу), кэш — только если сети нет: дневник хранится на телефоне и должен открываться офлайн.
+// Healthy Fit — service worker: пуш-уведомления + быстрый и надёжный запуск.
+// • Код и стили с версией в адресе (/app.js?v=…) неизменны: берём с телефона мгновенно, сеть не нужна.
+// • Страница: сеть, но не дольше 3 с — иначе сохранённая копия (сервер перезапускается, мобильный интернет завис).
+// • Прочая статика: сеть с ограничением 6 с, при сбое — копия.
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  await self.clients.claim();
+  for (const k of await caches.keys()) if (k === 'hf-shell-v1') await caches.delete(k);   // старый кэш без версий
+})()));
 
-const SHELL = 'hf-shell-v1';
+const SHELL = 'hf-shell-v2';
 const STATIC = /\.(js|css|woff2|png|jpg|svg|webmanifest)$/;
+const withTimeout = (req, ms) => fetch(req, { signal: AbortSignal.timeout(ms) });
 self.addEventListener('fetch', e => {
   const r = e.request; if (r.method !== 'GET') return;
   const u = new URL(r.url);
@@ -12,12 +18,23 @@ self.addEventListener('fetch', e => {
   const nav = r.mode === 'navigate';
   if (!nav && !STATIC.test(u.pathname)) return;
   e.respondWith((async () => {
-    const c = await caches.open(SHELL), cached = () => c.match(nav ? '/' : u.pathname);
+    const c = await caches.open(SHELL);
+    if (!nav && u.searchParams.has('v')) {
+      const hit = await c.match(r.url);
+      if (hit) return hit;
+      const res = await fetch(r);
+      if (res.ok) {
+        await c.put(r.url, res.clone()).catch(() => {});
+        // убираем прошлые версии этого файла, чтобы кэш не рос
+        for (const k of await c.keys()) { const ku = new URL(k.url); if (ku.pathname === u.pathname && ku.search !== u.search) c.delete(k); }
+      }
+      return res;
+    }
+    const key = nav ? '/' : u.pathname, cached = () => c.match(key);
     try {
-      // сервер перезапускается или завис — не держим белый экран: через 4 с (страница) или по ответу 5xx берём сохранённую копию
-      const res = await fetch(r, nav ? { signal: AbortSignal.timeout(4000) } : undefined);
+      const res = await withTimeout(r, nav ? 3000 : 6000);
       if (res.status >= 500) { const hit = await cached(); if (hit) return hit; }
-      if (res.ok && (!nav || u.pathname === '/')) c.put(nav ? '/' : u.pathname, res.clone()).catch(() => {});
+      if (res.ok && (!nav || u.pathname === '/')) c.put(key, res.clone()).catch(() => {});
       return res;
     } catch (err) {
       const hit = await cached();

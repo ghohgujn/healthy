@@ -1279,10 +1279,28 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
 const staticCache = new Map();
 async function staticFile(file) {
   const st = await stat(file); if (!st.isFile()) throw 0;
+  const isIndex = file === INDEX;
+  // у страницы версия зависит и от файлов, на которые она ссылается: поменялся app.js — меняется и index.html
+  const stamp = isIndex ? (await Promise.all(SHELL_ASSETS.map(a => stat(join(ROOT, a)).then(x => x.mtimeMs, () => 0)))).join() + '|' + st.mtimeMs : st.mtimeMs;
   const hit = staticCache.get(file);
-  if (hit && hit.mtime === st.mtimeMs) return hit;
-  const buf = await readFile(file), etag = '"' + createHash('sha1').update(buf).digest('base64url').slice(0, 20) + '"';
-  const v = { buf, etag, mtime: st.mtimeMs }; staticCache.set(file, v); return v;
+  if (hit && hit.mtime === stamp) return hit;
+  let buf = await readFile(file);
+  if (isIndex) buf = Buffer.from(await versionAssets(buf.toString('utf8')));
+  const etag = '"' + createHash('sha1').update(buf).digest('base64url').slice(0, 20) + '"';
+  const v = { buf, etag, mtime: stamp }; staticCache.set(file, v); return v;
+}
+/* Быстрый запуск: в index.html ссылки на код и стили получают версию (?v=хеш содержимого).
+   Такой адрес не меняется, пока не поменялся сам файл, — браузер и service worker берут его с телефона
+   без единого запроса к серверу. По сети при запуске идёт только сама страница. */
+const INDEX = join(ROOT, 'index.html');
+const SHELL_ASSETS = ['tokens.css', 'app.css', 'config.js', 'calc.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js'];
+async function versionAssets(html) {
+  for (const a of SHELL_ASSETS) {
+    let f; try { f = await staticFile(join(ROOT, a)); } catch { continue; }
+    const v = f.etag.replace(/"/g, '').slice(0, 10);
+    html = html.replaceAll(`"/${a}"`, `"/${a}?v=${v}"`);
+  }
+  return html;
 }
 async function serveStatic(req, res, url) {
   let p; try { p = decodeURIComponent(url.pathname); } catch { res.writeHead(400); return res.end(); }
@@ -1298,7 +1316,8 @@ async function serveStatic(req, res, url) {
   }
   const ext = extname(file);
   // шрифты и иконки не меняются — кэш на год; код и страница — всегда сверяем по ETag (обновления приходят сразу)
-  const cache = /\.woff2$/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache';   // иконки могут смениться под тем же именем — сверяем по ETag
+  const versioned = url.searchParams.has('v') && SHELL_ASSETS.includes(p.slice(1));
+  const cache = /\.woff2$/.test(file) || versioned ? 'public, max-age=31536000, immutable' : 'no-cache';   // иконки могут смениться под тем же именем — сверяем по ETag
   const headers = { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': cache, ETag: f.etag };
   if (req.headers['if-none-match'] === f.etag) { res.writeHead(304, headers); return res.end(); }
   res.writeHead(200, { ...headers, 'Content-Length': f.buf.length });
@@ -1376,24 +1395,23 @@ function coachEvening(u, date, weekly) {
   const week = Array.from({ length: 7 }, (_, i) => dayStatsOf(data, shiftDay(date, -i))).filter(x => x.meals);
   const inNorm = week.filter(x => Math.abs(x.kcal - x.goal) <= x.goal * 0.1).length;
   if (!d.meals) {
-    if (!week.length) return null;   // давно не пользуется — не надоедаем
-    lines.push('Сегодня в дневнике пусто 🙂', 'Запишите хотя бы ужин — даже примерно. Без пропусков видно настоящий прогресс, а серия не сгорит в полночь.');
+    if (!weekly || week.length < 3) return null;   // вчера пусто — утром не корим; итоги недели — если было что считать
   } else {
     const diff = d.kcal - d.goal, ok = Math.abs(diff) <= d.goal * 0.1;
-    lines.push('Итоги дня 🌙', `Съедено ${nf(d.kcal)} из ${nf(d.goal)} ккал — ${ok ? 'в норме ✅' : diff > 0 ? `перебор ${nf(diff)} ккал` : `недобор ${nf(-diff)} ккал`}`,
+    lines.push('Итоги вчера 🌅', `Съедено ${nf(d.kcal)} из ${nf(d.goal)} ккал — ${ok ? 'в норме ✅' : diff > 0 ? `перебор ${nf(diff)} ккал` : `недобор ${nf(-diff)} ккал`}`,
       `Белок ${nf(d.p)} из ${nf(d.pGoal)} г · вода ${lit(d.water)} из ${lit(d.waterGoal)} л`);
-    if (week.length > 1) lines.push(`Неделя пока: ${inNorm} из ${week.length} дней в норме, в среднем ${nf(week.reduce((a, x) => a + x.kcal, 0) / week.length)} ккал.`);
-    const tip = d.p < d.pGoal * 0.85 ? `Совет на завтра: добавьте ~${nf(d.pGoal - d.p)} г белка — творог, яйца, курица или рыба.`
-      : diff > d.goal * 0.1 ? 'Совет на завтра: чуть меньше гарнира и перекусов — и день попадёт в норму.'
-      : diff < -d.goal * 0.25 ? 'Совет на завтра: не урезайте слишком сильно — большой недобор тормозит прогресс и срывает режим.'
-      : d.water < d.waterGoal * 0.7 ? 'Совет на завтра: держите бутылку воды на виду — до нормы не хватило.'
-      : 'Отличный день — повторите завтра 💪';
+    if (week.length > 1 && !weekly) lines.push(`За 7 дней: ${inNorm} из ${week.length} дней в норме, в среднем ${nf(week.reduce((a, x) => a + x.kcal, 0) / week.length)} ккал.`);
+    const tip = d.p < d.pGoal * 0.85 ? `Совет на сегодня: добавьте ~${nf(d.pGoal - d.p)} г белка — творог, яйца, курица или рыба.`
+      : diff > d.goal * 0.1 ? 'Совет на сегодня: чуть меньше гарнира и перекусов — и день попадёт в норму.'
+      : diff < -d.goal * 0.25 ? 'Если что-то не записали — добавьте задним числом, итоги пересчитаются. Если правда ели мало: не урезайте слишком сильно — большой недобор тормозит прогресс и срывает режим.'
+      : d.water < d.waterGoal * 0.7 ? 'Совет на сегодня: держите бутылку воды на виду — до нормы не хватило.'
+      : 'Отличный день — повторите сегодня 💪';
     lines.push(tip);
   }
   if (weekly && week.length >= 3) {
     const w = (data.weights || []).filter(x => x.date > shiftDay(date, -8)), prof = data.profile || {};
     const last = (data.weights || []).at?.(-1)?.kg ?? (data.weights || [])[(data.weights || []).length - 1]?.kg;
-    lines.push('', `Итоги недели: ${inNorm} из 7 дней в норме калорий.`);
+    lines.push('', `Итоги недели: ${inNorm} из ${week.length} ${week.length === 1 ? 'дня' : 'дней'} с записями — в норме калорий.`);
     if (w.length >= 2) { const dk = Math.round((w[w.length - 1].kg - w[0].kg) * 10) / 10; lines.push(`Вес за неделю: ${dk > 0 ? '+' : dk < 0 ? '−' : ''}${String(Math.abs(dk)).replace('.', ',')} кг.`); }
     const start = (data.weights || [])[0]?.kg, tgt = +prof.target;
     if (tgt && start && last && Math.abs(start - tgt) > 0.2) {
@@ -1401,13 +1419,13 @@ function coachEvening(u, date, weekly) {
       lines.push(`До цели ${String(left).replace('.', ',')} кг — пройдено ${pct}% пути.`);
     } else if (!(data.weights || []).length) lines.push('Запишите вес в «Профиль → Прогресс» — покажу, как вы движетесь к цели.');
   }
-  return lines.join('\n');
+  return lines.join('\n').trim() || null;
 }
 function coachSay(uid, text) {
   q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(BOT_ID, uid, 'text', text, null, null, now(), null);
   notify(uid, { title: 'Помощник по питанию', body: text.split('\n').slice(0, 2).join(' · ').slice(0, 140), url: `/?chat=${BOT_ID}`, tag: 'coach' });
 }
-const COACH_HELLO = 'Привет! Я помощник по питанию 👋\nКаждый вечер буду присылать итоги дня: калории, белок, воду и один совет на завтра. По воскресеньям — итоги недели и сколько осталось до цели.\nЗаписывайте еду — фото, голосом или удержав камеру — и смотрите свой прогресс в «Профиль → Прогресс».';
+const COACH_HELLO = 'Привет! Я помощник по питанию 👋\nКаждое утро пришлю итоги вчерашнего дня — когда всё уже записано: калории, белок, воду и один совет. По понедельникам — итоги недели и сколько осталось до цели.\nЗаписывайте еду — фото, голосом или удержав камеру — и смотрите свой прогресс в «Профиль → Прогресс».';
 let coachBusy = false;
 async function coachTick() {
   if (!BOT_ID || coachBusy) return; coachBusy = true;
@@ -1417,14 +1435,27 @@ async function coachTick() {
     for (const { id, tz } of ids) {
       await new Promise(r => setImmediate(r));   // по одному человеку за раз: сервер продолжает отвечать остальным
       try {
-        const { hour, weekday } = clockTz(tz), today = dayKeyTz(now(), tz), weekly = weekday === 'Sun';   // вечер — по часам самого человека
+        const { hour, weekday } = clockTz(tz), today = dayKeyTz(now(), tz);   // вечер — по часам самого человека
         if (!q('SELECT 1 FROM coach_log WHERE user_id = ? AND kind = ?').get(id, 'hello')) {
           q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, 'hello'); coachSay(id, COACH_HELLO);
         }
-        if (hour < 20 || hour >= 23 || q('SELECT 1 FROM coach_log WHERE user_id = ? AND day = ? AND kind = ?').get(id, today, 'day')) continue;
-        q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, 'day');
-        const u = q('SELECT id, sync_digest, sync_at FROM users WHERE id = ?').get(id);
-        const text = coachEvening(u, today, weekly); if (text) coachSay(id, text);
+        const logged = kind => q('SELECT 1 FROM coach_log WHERE user_id = ? AND day = ? AND kind = ?').get(id, today, kind);
+        const mark = kind => q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, kind);
+        // Итоги — утром за вчера: вечером ужин ещё не записан, и бот писал «недобор». Недельные — в понедельник за прошлую неделю.
+        if (hour >= 9 && hour < 12 && !logged('day')) {
+          mark('day');
+          const u = q('SELECT id, sync_digest, sync_at FROM users WHERE id = ?').get(id);
+          const text = coachEvening(u, prevDay(today), weekday === 'Mon'); if (text) coachSay(id, text);
+        }
+        // Вечером — только мягкое напоминание, если за весь день ничего не записано (а в последние дни человек записывал)
+        if (hour >= 20 && hour < 22 && !logged('empty')) {
+          mark('empty');
+          const u = q('SELECT id, sync_digest FROM users WHERE id = ?').get(id);
+          let data = null; try { data = u.sync_digest ? JSON.parse(u.sync_digest) : null; } catch {}
+          const recent = data?.days ? [1, 2, 3].some(i => dayStatsOf(data, shiftDay(today, -i)).meals) : false;
+          if (recent && !dayStatsOf(data, today).meals)
+            coachSay(id, 'Сегодня в дневнике пусто 🙂\nЗапишите хотя бы ужин — даже примерно. Без пропусков видно настоящий прогресс, а серия не сгорит в полночь.');
+        }
       } catch (e) { console.error('coach user', id, e.message); }
     }
   } catch (e) { console.error('coach', e.message); } finally { coachBusy = false; }
