@@ -569,7 +569,7 @@
   function startAnalysis(image, thumb, text = '', source = 'photo') {
     draft = { image, thumb, items: [], question: '', options: [], caption: text, editing: false, day: selected, source };
     $('#caption').value = image ? '' : text; sheetMode(false);
-    $('#reanalyze').classList.toggle('ready', !image && !!text); $('#refineChips').querySelectorAll('.used').forEach(x => x.classList.remove('used'));
+    $('#reanalyze').classList.toggle('ready', !image && !!text); 
     if (thumb) $('#mealPhoto').src = thumb; else $('#mealPhoto').removeAttribute('src');
     $('#photoSrc').querySelector('span').textContent = source === 'voice' ? 'Записано голосом' : 'Записано текстом';
     $('#photoSrc').querySelector('use').setAttribute('href', source === 'voice' ? '#i-mic' : '#i-pen');
@@ -633,7 +633,7 @@
       if (my !== reqSeq || d !== draft) return; // stale response
       if (!data.items || !data.items.length) throw new Error(d.image ? 'Не вижу еды на фото. Сфотографируйте тарелку сверху, целиком.' : 'Не нашёл еды в описании. Напишите блюда и примерное количество.');
       for (const it of data.items) it.ai_g = it.grams;   // исходная оценка ИИ: по ней видно, насколько человек её поправил
-      Object.assign(d, { items: data.items, portion: 1, ai: JSON.parse(JSON.stringify(data.items)), question: data.question || '', options: data.options || [], model: data.model, confidence: data.confidence });
+      Object.assign(d, { items: data.items, portion: 1, scale: 1, ai: JSON.parse(JSON.stringify(data.items)), question: data.question || '', options: data.options || [], model: data.model, confidence: data.confidence });
       renderDraft(); showState('result'); $('#saveMeal').focus();
     } catch (err) {
       if (my !== reqSeq || d !== draft) return;
@@ -651,12 +651,78 @@
     if (!draft.image && !v) { $('#caption').focus(); return; }
     draft.caption = v; analyze();
   };
-  // быстрые подсказки дописываются в поле — можно собрать «без масла, порция больше» в два тапа
-  $('#refineChips').querySelectorAll('button').forEach(b => b.onclick = () => {
-    const c = $('#caption'), v = c.value.trim();
-    if (!v.toLowerCase().includes(b.textContent)) c.value = v ? `${v}, ${b.textContent}` : b.textContent;
-    $('#reanalyze').classList.add('ready'); b.classList.add('used');
-  });
+  /* ---------- умные уточнения под блюдо ----------
+     Раньше: 6 одинаковых подсказок для любого блюда в прокрутке, и каждая требовала пересчёта нейросетью.
+     Теперь группы под то, что на тарелке, выбор — одним тапом, внутри группы — один вариант:
+     • сразу, без нейросети: порция (×0,75 / ×1,3 / ×1,6), масло, без хлеба/соуса, объём напитка;
+     • подсказкой для пересчёта: на воде/молоке, как приготовлено, заправка, сахар, домашнее/кафе. */
+  const RX = {
+    porridge: /каш|гречк|рис\b|рисов|овсян|пшен|манн|перлов|булгур|киноа|кускус/i,
+    meat: /мяс|куриц|курин|котлет|свинин|говядин|индейк|стейк|шашлык|фарш|тефтел|рыб|лосос|сёмг|семг|треск|минтай|филе|бедр|крыл|голен|грудк/i,
+    salad: /салат|оливье|винегрет|цезарь|шуба/i,
+    hot: /кофе|капучино|латте|американо|чай\b|чай |какао|раф/i,
+    bread: /хлеб|батон|лаваш|булк|тост|багет|лепёшк|лепешк/i,
+    dumpl: /пельмен|вареник|манты|хинкал/i,
+  };
+  const HINTS = [
+    { id: 'porr', lbl: 'Каша', test: n => RX.porridge.test(n), opts: ['на воде', 'на молоке'] },
+    { id: 'cook', lbl: 'Приготовлено', test: n => RX.meat.test(n), opts: ['жареное', 'варёное', 'на гриле', 'запечённое'] },
+    { id: 'dress', lbl: 'Заправка', test: n => RX.salad.test(n), opts: ['с майонезом', 'со сметаной', 'с маслом', 'без заправки'] },
+    { id: 'sugar', lbl: 'Сахар', test: n => RX.hot.test(n), opts: ['без сахара', '1 ложка сахара', '2 ложки сахара'] },
+    { id: 'milk', lbl: 'Молоко', test: n => RX.hot.test(n), opts: ['без молока', 'с молоком', 'на растительном'] },
+    { id: 'dumpl', lbl: 'Подача', test: n => RX.dumpl.test(n), opts: ['со сметаной', 'с маслом', 'без всего'] },
+    { id: 'where', lbl: 'Где', test: () => true, opts: ['домашнее', 'из кафе', 'фастфуд'] },
+  ];
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const SCALE = [[0.75, 'меньше'], [1, 'как есть'], [1.3, 'больше'], [1.6, 'намного больше']];
+  const FAT_OPTS = [['none', 'без масла'], ['light', 'немного'], ['heavy', 'много']];
+  const DRINK_ML = [200, 330, 500];
+  const capNoHints = () => { let v = $('#caption').value; for (const h of HINTS) for (const o of h.opts) v = v.replace(new RegExp(`(^|,\\s*)${o}(?=,|$)`, 'i'), ''); return v.replace(/^[,\s]+|[,\s]+$/g, '').replace(/,\s*,/g, ','); };
+  function setHint(h, o) {
+    draft.hints ||= {};
+    draft.hints[h.id] = draft.hints[h.id] === o ? undefined : o;
+    const extra = Object.values(draft.hints).filter(Boolean);
+    const base = capNoHints();
+    $('#caption').value = [base, ...extra].filter(Boolean).join(', ');
+    $('#reanalyze').classList.toggle('ready', !!$('#caption').value.trim() || !!draft.image);
+    renderChips();
+  }
+  function scaleAll(f) {
+    const cur = draft.scale || 1, k = f / cur;
+    draft.items.forEach(i => { if (i.role === 'drink') return; i.grams = Math.round(i.grams * k); i.g0 = i.grams / (draft.portion || 1); });
+    draft.scale = f; renderDraft(); void $('#items').offsetWidth; $('#items').classList.add('rescale');
+  }
+  function renderChips() {
+    const box = $('#refineChips'); if (!box || !draft) return;
+    const names = draft.items.map(i => i.name).join(' · ');
+    const foods = draft.items.filter(i => i.role !== 'drink' && i.role !== 'sauce');
+    const oily = foods.filter(i => i.fat !== 'included');
+    const drinks = draft.items.filter(i => i.role === 'drink' && !/вода|water/i.test(i.name));
+    const bread = draft.items.filter(i => RX.bread.test(i.name)), sauce = draft.items.filter(i => i.role === 'sauce');
+    const row = (lbl, chips, live) => `<div class="rc-row"><span class="rc-lbl">${lbl}${live ? '' : '<i title="Учтём при пересчёте">✦</i>'}</span><div class="rc-chips">${chips}</div></div>`;
+    const chip = (attrs, text, on) => `<button type="button" ${attrs} aria-pressed="${!!on}" class="${on ? 'used' : ''}">${esc(text)}</button>`;
+    const rows = [];
+    if (foods.length) rows.push(row('Порция', SCALE.map(([f, l]) => chip(`data-scale="${f}"`, l, Math.abs((draft.scale || 1) - f) < 0.01)).join(''), true));
+    if (oily.length) { const all = oily.every(i => i.fat === oily[0].fat) ? oily[0].fat : ''; rows.push(row('Масло', FAT_OPTS.map(([v, l]) => chip(`data-fatall="${v}"`, l, all === v)).join(''), true)); }
+    if (drinks.length) { const g = drinks.length === 1 ? Math.round(drinks[0].grams) : 0; rows.push(row('Напиток', DRINK_ML.map(ml => chip(`data-ml="${ml}"`, `${ml} мл`, g === ml)).join(''), true)); }
+    if (bread.length || sauce.length) rows.push(row('Убрать', (bread.length ? chip('data-drop="bread"', 'без хлеба') : '') + (sauce.length ? chip('data-drop="sauce"', 'без соуса') : ''), true));
+    for (const h of HINTS) if (rows.length < 6 && (h.id === 'where' ? rows.length < 5 : h.test(names))) rows.push(row(h.lbl, h.opts.map(o => chip(`data-hint="${h.id}" data-o="${esc(o)}"`, o, draft.hints?.[h.id] === o)).join(''), false));
+    box.innerHTML = rows.join('');
+    box.querySelectorAll('[data-scale]').forEach(b => b.onclick = () => scaleAll(+b.dataset.scale));
+    box.querySelectorAll('[data-fatall]').forEach(b => b.onclick = () => { oily.forEach(i => i.fat = b.dataset.fatall); renderDraft(); });
+    box.querySelectorAll('[data-ml]').forEach(b => b.onclick = () => { drinks.forEach(i => { i.grams = +b.dataset.ml; i.g0 = i.grams / (draft.portion || 1); }); renderDraft(); });
+    box.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => {
+      const gone = b.dataset.drop === 'bread' ? bread : sauce, before = draft.items.slice();
+      draft.items = draft.items.filter(i => !gone.includes(i)); renderDraft();
+      toast(b.dataset.drop === 'bread' ? 'Хлеб убран' : 'Соус убран', 'Вернуть', () => { draft.items = before; renderDraft(); });
+    });
+    box.querySelectorAll('[data-hint]').forEach(b => b.onclick = () => setHint(HINTS.find(h => h.id === b.dataset.hint), b.dataset.o));
+    // кнопка — только когда уточнения ещё не отправлены нейросети
+    const pending = $('#caption').value.trim() !== String(draft.caption || '').trim() ? Object.values(draft.hints || {}).filter(Boolean).length : 0;
+    $('#refineApply').hidden = !pending;
+    if (pending) $('#refineApply').textContent = `Пересчитать с уточнениями (${pending})`;
+  }
+  $('#refineApply').onclick = () => $('#reanalyze').click();
   $('#caption').addEventListener('input', () => $('#reanalyze').classList.toggle('ready', !!$('#caption').value.trim()));
   $('#caption').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#reanalyze').click(); } });
 
@@ -672,6 +738,7 @@
     $('#confNote').hidden = !(draft.confidence === 'low' && !draft.editing);
     renderPortion();
     renderTotals();
+    if (!draft.editing) renderChips();
 
     const q = $('#question');
     q.hidden = !(draft.question && draft.options.length) || draft.editing;
@@ -1630,7 +1697,7 @@
   // фокус в поле внутри окна — iOS любит прокрутить саму страницу; возвращаем её на место
   document.addEventListener('focusin', e => { if (e.target.closest?.('.chat, .sheet-wrap, .uview')) setTimeout(() => { if (scrollY && stack.length) scrollTo(0, 0); syncViewport(); }, 60); });
 
-  window.HF = { photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal };
+  window.HF = { startAnalysis, photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal };
 
   /* ---------- day rollover ---------- */
   function rollDay() {

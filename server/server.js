@@ -499,7 +499,7 @@ function clean(j) {
   let options = j.options;
   if (typeof options === 'string') options = options.split(/[,;\/\n]|\s\|\s/);
   options = (Array.isArray(options) ? options : []).map(o => typeof o === 'object' && o ? o.label ?? o.text ?? o.value ?? o.option ?? '' : o)
-    .map(o => String(o ?? '').trim()).filter(Boolean).slice(0, 4).map(o => o.slice(0, 40));
+    .map(o => String(o ?? '').trim()).filter(Boolean).slice(0, 5).map(o => o.slice(0, 40));
   return {
     items: merged,
     confidence: lowConf ? 'low' : pick(j.confidence, ['low', 'medium', 'high'], 'medium'),

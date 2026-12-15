@@ -1990,3 +1990,13 @@ html.no-select { overscroll-behavior: none; }
 .weigh-big .input { width: 120px; text-align: center; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ws-kg { font-weight: 600; opacity: 0.7; margin-left: -4px; }
 .wchart .w-dot.sel { fill: var(--color-ink); }
+
+/* умные уточнения: группы под блюдо, всё видно сразу (без горизонтальной прокрутки) */
+.refine-chips { display: grid; gap: 8px; overflow: visible; margin-top: 10px; }
+.rc-row { display: grid; grid-template-columns: 86px 1fr; align-items: start; gap: 8px; }
+.rc-lbl { font-size: 12px; font-weight: 700; color: var(--color-muted); padding-top: 9px; }
+.rc-lbl i { font-style: normal; margin-left: 3px; opacity: 0.7; }
+.rc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.refine-chips .rc-chips button { min-height: 36px; padding: 0 12px; }
+.refine-apply { margin-top: 10px; width: 100%; }
+@media (max-width: 360px) { .rc-row { grid-template-columns: 1fr; gap: 4px; } .rc-lbl { padding-top: 0; } }
