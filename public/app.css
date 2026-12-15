@@ -2247,3 +2247,30 @@ img { outline: 1px solid oklch(0% 0 0 / 0.08); outline-offset: -1px; }
 .speaking .vs-fit { animation: vsFit 900ms var(--ease-in-out) infinite, fitHop 420ms cubic-bezier(.2, 1.6, .4, 1) 1; }
 @keyframes vsFit { 50% { transform: rotate(-6deg) scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { .vs-fit { animation: none !important; } }
+
+/* ================= объёмные иконки (ChatGPT, public/img/ic) ================= */
+.ico3d { width: 32px; height: 32px; flex: none; object-fit: contain; outline: 0; filter: drop-shadow(0 3px 4px oklch(0% 0 0 / 0.22)); }
+.h-ico { display: flex; align-items: center; gap: 10px; }
+.ico-sm { width: 22px; height: 22px; }
+.head-ico { width: 44px; height: 44px; }
+.gc-emoji .ico3d { width: 40px; height: 40px; }
+.gc-wico { width: 26px; height: 26px; }
+.sb-ico { width: 44px; height: 44px; }
+.setup-banner > span { flex: 1; }
+.water-head { justify-content: flex-start; }
+.water-head .head-ico + div { margin-right: auto; }
+.steps-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+.steps-row .head-ico { grid-row: span 2; align-self: center; }
+.macro { position: relative; }
+.macro-ring { display: grid; place-items: center; }
+.macro-ring > * { grid-area: 1 / 1; }
+.macro-ico { width: 46%; height: 46%; max-width: 30px; max-height: 30px; z-index: 1; }
+.act-ico img { width: 34px; height: 34px; object-fit: contain; outline: 0; }
+.act-ico:has(img) { background: var(--color-paper-2); }
+.act-type img { width: 34px; height: 34px; object-fit: contain; outline: 0; transition: transform var(--dur-med) cubic-bezier(.2, 1.6, .4, 1); }
+.act-type { min-height: 84px; }
+.act-type[aria-checked="true"] img { transform: scale(1.15) rotate(-8deg); }
+/* иконки «оживают» при появлении карточек */
+.tab:not([hidden]) .ico3d { animation: icoPop 520ms cubic-bezier(.2, 1.5, .4, 1) both; animation-delay: 120ms; }
+@keyframes icoPop { from { transform: scale(0.4) rotate(-12deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tab:not([hidden]) .ico3d, .act-type img { animation: none; transition: none; } }

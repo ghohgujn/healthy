@@ -204,7 +204,7 @@
     $('#setupBanner').hidden = db.profile.configured;
     const num = $('#calLeft');
     tween(num, Math.abs(left)); num.classList.toggle('over', left < 0);
-    $('#calTitle').textContent = left < 0 ? 'ккал сверх цели' : 'ккал осталось';
+    $('#calTitleTxt').textContent = left < 0 ? 'ккал сверх цели' : 'ккал осталось';
     $('#calEaten').textContent = `съедено ${r0(t.kcal)} из ${goal}`;
     setRing($('#calRing'), t.kcal / goal);
     for (const [m, goal] of [['p', s.p], ['f', s.f], ['c', s.c + Math.round(bonus / 4)]]) {
@@ -1091,7 +1091,7 @@
     dayObj.acts.forEach(a => {
       const def = HFCalc.ACTIVITIES[a.type], li = document.createElement('li'), b = document.createElement('button');
       b.className = 'act-item';
-      b.innerHTML = `<span class="act-ico"><svg><use href="#${ACT_ICON[a.type] || 'i-flame'}"/></svg></span><span><b></b><small>${HFCalc.INTENSITY[a.level]} · ${a.min} мин</small></span><span class="act-kcal">≈${HFCalc.activityKcal(a.type, a.level, a.min, db.profile.weight || 75)} ккал</span>`;
+      b.innerHTML = `<span class="act-ico"><img src="/img/ic/act-${a.type in HFCalc.ACTIVITIES ? a.type : 'other'}.webp" alt="" draggable="false" onerror="this.outerHTML='<svg><use href=&quot;#${ACT_ICON[a.type] || 'i-flame'}&quot;/></svg>'"></span><span><b></b><small>${HFCalc.INTENSITY[a.level]} · ${a.min} мин</small></span><span class="act-kcal">≈${HFCalc.activityKcal(a.type, a.level, a.min, db.profile.weight || 75)} ккал</span>`;
       b.querySelector('b').textContent = def.label;
       b.onclick = () => openAct(a);
       li.appendChild(b); list.appendChild(li);
@@ -1123,7 +1123,7 @@
     for (const [k, a] of Object.entries(HFCalc.ACTIVITIES)) {
       const b = document.createElement('button');
       b.className = 'act-type'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(k === actDraft.type));
-      b.innerHTML = `<span></span>`; b.firstChild.textContent = a.label;
+      b.innerHTML = `<img src="/img/ic/act-${k}.webp" alt="" draggable="false" onerror="this.remove()"><span></span>`; b.lastChild.textContent = a.label;
       b.onclick = () => { actDraft.type = k; renderActSheet(); };
       box.appendChild(b);
     }
