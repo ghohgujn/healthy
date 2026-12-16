@@ -11,6 +11,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { loadVapid, sendPush } from './push.js';
 import { localMinute, usualMealTimes, dueReminder, cleanPrefs } from './reminders.js';
 import { createRequire } from 'node:module';
+import { gzip, brotliCompress, constants as ZC } from 'node:zlib';
+import { promisify } from 'node:util';
+import { appendFileSync, statSync, renameSync } from 'node:fs';
 // те же формулы, что в приложении; в пакете "type": "module" файл грузится как ESM и кладёт HFCalc в globalThis
 const calcMod = createRequire(import.meta.url)('../public/calc.js');
 const HFCalc = calcMod?.dayBonus ? calcMod : globalThis.HFCalc;
@@ -18,6 +21,19 @@ if (!HFCalc?.dayBonus) throw new Error('calc.js не загрузился');
 
 const ROOT = fileURLToPath(new URL('../public/', import.meta.url));
 const DATA = process.env.DATA_DIR || fileURLToPath(new URL('../data/', import.meta.url));
+
+/* Журнал ошибок в файл рядом с базой (errors.log, до 2 МБ + errors.log.1): его можно читать без доступа к journalctl.
+   Пишем всё, что уходит в console.error, — ошибки сервера, ИИ и сбои запуска на телефонах (/api/clientlog). */
+const ERR_LOG = join(DATA, 'errors.log');
+const consoleError = console.error.bind(console);
+console.error = (...a) => {
+  consoleError(...a);
+  try {
+    try { if (statSync(ERR_LOG).size > 2_000_000) renameSync(ERR_LOG, ERR_LOG + '.1'); } catch {}
+    const line = a.map(x => x instanceof Error ? x.stack : typeof x === 'string' ? x : JSON.stringify(x)).join(' ').replace(/\n\s*/g, ' ⏎ ').slice(0, 2000);
+    appendFileSync(ERR_LOG, new Date().toISOString() + ' ' + line + '\n', { mode: 0o644 });
+  } catch {}
+};
 const MEDIA = join(DATA, 'media');
 const PORT = Number(process.env.PORT || 3000);
 const KEY = process.env.PROXYAPI_KEY || '';
@@ -115,9 +131,19 @@ function syncDigest(data) {
 }
 
 /* ---------------- helpers ---------------- */
+const gz = promisify(gzip), br = promisify(brotliCompress);
+// какое сжатие понимает браузер: brotli лучше, gzip — запасной
+const encOf = req => { const ae = String(req?.headers['accept-encoding'] || ''); return /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : ''; };
 const send = (res, code, obj, headers = {}) => {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
-  res.end(JSON.stringify(obj));
+  const body = Buffer.from(JSON.stringify(obj)), enc = body.length > 4096 ? encOf(res.req) : '';
+  const h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding', ...headers };
+  if (!enc) { res.writeHead(code, h); return res.end(body); }
+  // большие ответы (синхронизация дневника, лента) — gzip 4-го уровня: быстро и в 4–6 раз меньше
+  gzip(body, { level: 4 }, (err, z) => {
+    if (res.headersSent || res.destroyed) return;
+    if (err) { res.writeHead(code, h); return res.end(body); }
+    res.writeHead(code, { ...h, 'Content-Encoding': 'gzip' }); res.end(z);
+  });
 };
 const fail = (code, error) => Object.assign(new Error(error), { code, public: true });
 async function readBody(req, max) {
@@ -871,7 +897,7 @@ async function api(req, res, url) {
   if (p === '/api/clientlog' && M === 'POST') {
     rate('clog:' + ipOf(req), 30, 600_000);
     const b = await json(req, 8_000), u = userOf(req);
-    console.error('client', u ? '@' + u.username : 'anon', String(b.where || '').slice(0, 40), String(b.error || '').slice(0, 300), String(req.headers['user-agent'] || '').slice(0, 120));
+    console.error('client', u ? '@' + u.username : 'anon', String(b.where || '').slice(0, 40), String(b.msg || b.error || '').slice(0, 900), String(req.headers['user-agent'] || '').slice(0, 120));
     return send(res, 200, { ok: true });
   }
   if (p === '/api/reports' && M === 'POST') return saveReport(req, res);
@@ -1141,8 +1167,12 @@ async function api(req, res, url) {
     if (since) { const c = q('SELECT sync_at FROM users WHERE id = ?').get(me.id); if ((c.sync_at || 0) <= since) return send(res, 200, { unchanged: true, at: c.sync_at || 0 }); }
     // отдаём сохранённый JSON как есть — без JSON.parse + JSON.stringify двух мегабайт
     const r = q('SELECT data, at FROM user_sync WHERE user_id = ?').get(me.id);
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end(r ? `{"data":${r.data},"at":${r.at}}` : '{"data":null,"at":null}');
+    const out = Buffer.from(r ? `{"data":${r.data},"at":${r.at}}` : '{"data":null,"at":null}'), enc = out.length > 4096 && encOf(req);
+    const h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
+    if (!enc) { res.writeHead(200, h); return res.end(out); }
+    // дневник за год — 1–2 МБ текста; gzip 4 сжимает в 6–10 раз за миллисекунды — запуск на мобильном заметно быстрее
+    const z = await gz(out, { level: 4 });
+    res.writeHead(200, { ...h, 'Content-Encoding': 'gzip' }); return res.end(z);
   }
   if (p === '/api/health' && M === 'GET') {
     const rows = q('SELECT date, steps, active_kcal, updated FROM health WHERE user_id = ? AND date >= ? ORDER BY date').all(me.id, String(url.searchParams.get('from') || '2000-01-01'));
@@ -1406,7 +1436,7 @@ async function staticFile(file) {
    Такой адрес не меняется, пока не поменялся сам файл, — браузер и service worker берут его с телефона
    без единого запроса к серверу. По сети при запуске идёт только сама страница. */
 const INDEX = join(ROOT, 'index.html');
-const SHELL_ASSETS = ['tokens.css', 'app.css', 'config.js', 'calc.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
+const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
 async function versionAssets(html) {
   for (const a of SHELL_ASSETS) {
     let f; try { f = await staticFile(join(ROOT, a)); } catch { continue; }
@@ -1429,12 +1459,25 @@ async function serveStatic(req, res, url) {
   }
   const ext = extname(file);
   // шрифты и иконки не меняются — кэш на год; код и страница — всегда сверяем по ETag (обновления приходят сразу)
-  const versioned = url.searchParams.has('v') && SHELL_ASSETS.includes(p.slice(1));
+  // «навсегда» кэшируем, только если версия в адресе совпадает с текущим файлом. Старая страница может спросить
+  // app.js?v=<прошлый> — отдаём текущий, но без immutable, иначе телефон год держит новый код под старым адресом
+  const versioned = SHELL_ASSETS.includes(p.slice(1)) && url.searchParams.get('v') === f.etag.replace(/"/g, '').slice(0, 10);
   const cache = /\.woff2$/.test(file) || versioned ? 'public, max-age=31536000, immutable' : 'no-cache';   // иконки могут смениться под тем же именем — сверяем по ETag
   const headers = { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': cache, ETag: f.etag };
   if (req.headers['if-none-match'] === f.etag) { res.writeHead(304, headers); return res.end(); }
-  res.writeHead(200, { ...headers, 'Content-Length': f.buf.length });
-  res.end(req.method === 'HEAD' ? undefined : f.buf);
+  const enc = f.buf.length > 1024 && /^(text\/|application\/(json|manifest|javascript)|image\/svg)/.test(headers['Content-Type']) ? encOf(req) : '';
+  headers.Vary = 'Accept-Encoding';
+  const body = enc ? await packed(f, enc) : f.buf;
+  if (enc && body !== f.buf) headers['Content-Encoding'] = enc;
+  res.writeHead(200, { ...headers, 'Content-Length': body.length });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+// сжатая копия файла: brotli 11 / gzip 9 — один раз на версию файла (потом из памяти), app.js 147 КБ → ~35 КБ
+async function packed(f, enc) {
+  const k = enc === 'br' ? 'br' : 'gz';
+  if (!f[k]) f[k] = (enc === 'br' ? br(f.buf, { params: { [ZC.BROTLI_PARAM_QUALITY]: 11, [ZC.BROTLI_PARAM_SIZE_HINT]: f.buf.length } }) : gz(f.buf, { level: 9 }))
+    .catch(e => { console.error('compress', e.message); return f.buf; });
+  return f[k];
 }
 
 /* ---------------- ссылки для мессенджеров ----------------
@@ -1476,8 +1519,9 @@ async function serveShare(req, res, url) {
     .replace('<meta charset="utf-8">', () => `<meta charset="utf-8">\n  ${meta}`)
     // страница живёт по адресу /i/… — относительные пути к стилям и скриптам делаем абсолютными
     .replace(/(\s(?:src|href)=")(?![a-z]+:|\/|#)/g, '$1/');
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-  res.end(req.method === 'HEAD' ? undefined : html);
+  const enc = encOf(req), body = enc === 'br' ? await br(Buffer.from(html)) : enc === 'gzip' ? await gz(Buffer.from(html)) : Buffer.from(html);
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(enc && { 'Content-Encoding': enc }) });
+  res.end(req.method === 'HEAD' ? undefined : body);
 }
 
 /* ---------------- «Помощник по питанию» ----------------

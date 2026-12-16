@@ -87,7 +87,7 @@
     <ellipse class="fit-body" cx="32" cy="38" rx="22" ry="21"/><ellipse class="fit-cheek" cx="19" cy="43" rx="4" ry="2.6"/><ellipse class="fit-cheek" cx="45" cy="43" rx="4" ry="2.6"/>
     <g class="fit-eyes"><ellipse cx="24" cy="35" rx="3.2" ry="4"/><ellipse cx="40" cy="35" rx="3.2" ry="4"/></g><path class="fit-mouth" d="M26 45q6 5 12 0"/></svg>`;
   const FIT_IMG = { idle: '/img/fit-idle.webp', think: '/img/fit-think.webp', happy: '/img/fit-happy.webp', sleep: '/img/fit-sleep.webp' };
-  const fitPic = state => `<img class="fit fit-pic" src="${FIT_IMG[state]}" alt="" draggable="false" onerror="this.replaceWith(document.createRange().createContextualFragment(window.HFAdvisor.MASCOT))">`;
+  const fitPic = state => `<img class="fit fit-pic" src="${FIT_IMG[state]}" alt="" draggable="false" data-fb-mascot="">`;
   // разговор за день: вопросы и ответы, чтобы Фит помнил контекст и можно было пролистать беседу
   const threadKey = scope => 'hf.advice.thread.' + scope;
   const getThread = scope => { try { const t = JSON.parse(localStorage.getItem(threadKey(scope)) || 'null'); return t && (scope === 'month' || t.day === HF.today()) ? t.list : []; } catch { return []; } };

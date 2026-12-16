@@ -277,7 +277,7 @@
       const t = mealTotals(m.items), li = document.createElement('li'), b = document.createElement('button');
       b.className = 'meal';
       const time = new Date(m.time).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-      b.innerHTML = `${m.thumb ? '<img alt="">' : `<span class="ph" aria-hidden="true"><img src="/img/meal-${{ 'Завтрак': 'breakfast', 'Обед': 'lunch', 'Ужин': 'dinner', 'Перекус': 'snack' }[m.type] || 'dinner'}.webp" alt="" draggable="false" onerror="this.replaceWith('${{ 'Завтрак': '🍳', 'Обед': '🍲', 'Ужин': '🍽️', 'Перекус': '🍎' }[m.type] || '🍽️'}')"></span>`}
+      b.innerHTML = `${m.thumb ? '<img alt="">' : `<span class="ph" aria-hidden="true"><img src="/img/meal-${{ 'Завтрак': 'breakfast', 'Обед': 'lunch', 'Ужин': 'dinner', 'Перекус': 'snack' }[m.type] || 'dinner'}.webp" alt="" draggable="false" data-fb="${{ 'Завтрак': '🍳', 'Обед': '🍲', 'Ужин': '🍽️', 'Перекус': '🍎' }[m.type] || '🍽️'}"></span>`}
         <span><span class="meal-top"><span class="meal-title"></span><span class="meal-time"></span></span>
         <span class="meal-kcal">${r0(t.kcal)} ккал${(m.portion || 1) < 1 ? `<span class="meal-portion">съедено ${Math.round(m.portion * 100)}%</span>` : ''}</span>
         <span class="meal-macros"><span style="--c:var(--color-protein)">Б ${r0(t.p)}</span><span style="--c:var(--color-fat)">Ж ${r0(t.f)}</span><span style="--c:var(--color-carb)">У ${r0(t.c)}</span></span></span>`;
@@ -856,7 +856,7 @@
   function renderWhen() {
     const t = draft.time ? new Date(draft.time) : new Date(), type = draft.type || mealType(t);
     $('#mealWhenTxt').textContent = `${type} · ${pad(t.getHours())}:${pad(t.getMinutes())}${draft.day && draft.day !== today() ? ` · ${new Date(draft.day + 'T12:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}` : ''}`;
-    $('#whenType').innerHTML = MEAL_TYPES.map(x => `<button role="radio" type="button" aria-checked="${x === type}" data-type="${x}"><img src="/img/meal-${MEAL_ICO[x]}.webp" alt="" draggable="false" onerror="this.remove()">${x}</button>`).join('');
+    $('#whenType').innerHTML = MEAL_TYPES.map(x => `<button role="radio" type="button" aria-checked="${x === type}" data-type="${x}"><img src="/img/meal-${MEAL_ICO[x]}.webp" alt="" draggable="false" data-fb="">${x}</button>`).join('');
     const ico = $('#mealWhen img') || $('#mealWhen').insertAdjacentElement('afterbegin', Object.assign(document.createElement('img'), { alt: '', draggable: false, onerror() { this.hidden = true; } }));
     ico.hidden = false; ico.src = `/img/meal-${MEAL_ICO[type] || 'dinner'}.webp`;
     $('#whenTime').value = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
@@ -1091,7 +1091,7 @@
     dayObj.acts.forEach(a => {
       const def = HFCalc.ACTIVITIES[a.type], li = document.createElement('li'), b = document.createElement('button');
       b.className = 'act-item';
-      b.innerHTML = `<span class="act-ico"><img src="/img/ic/act-${a.type in HFCalc.ACTIVITIES ? a.type : 'other'}.webp" alt="" draggable="false" onerror="this.outerHTML='<svg><use href=&quot;#${ACT_ICON[a.type] || 'i-flame'}&quot;/></svg>'"></span><span><b></b><small>${HFCalc.INTENSITY[a.level]} · ${a.min} мин</small></span><span class="act-kcal">≈${HFCalc.activityKcal(a.type, a.level, a.min, db.profile.weight || 75)} ккал</span>`;
+      b.innerHTML = `<span class="act-ico"><img src="/img/ic/act-${a.type in HFCalc.ACTIVITIES ? a.type : 'other'}.webp" alt="" draggable="false" data-fb-svg="${ACT_ICON[a.type] || 'i-flame'}"></span><span><b></b><small>${HFCalc.INTENSITY[a.level]} · ${a.min} мин</small></span><span class="act-kcal">≈${HFCalc.activityKcal(a.type, a.level, a.min, db.profile.weight || 75)} ккал</span>`;
       b.querySelector('b').textContent = def.label;
       b.onclick = () => openAct(a);
       li.appendChild(b); list.appendChild(li);
@@ -1123,7 +1123,7 @@
     for (const [k, a] of Object.entries(HFCalc.ACTIVITIES)) {
       const b = document.createElement('button');
       b.className = 'act-type'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(k === actDraft.type));
-      b.innerHTML = `<img src="/img/ic/act-${k}.webp" alt="" draggable="false" onerror="this.remove()"><span></span>`; b.lastChild.textContent = a.label;
+      b.innerHTML = `<img src="/img/ic/act-${k}.webp" alt="" draggable="false" data-fb=""><span></span>`; b.lastChild.textContent = a.label;
       b.onclick = () => { actDraft.type = k; renderActSheet(); };
       box.appendChild(b);
     }

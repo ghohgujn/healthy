@@ -5,12 +5,17 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   await self.clients.claim();
-  for (const k of await caches.keys()) if (k === 'hf-shell-v1') await caches.delete(k);   // старый кэш без версий
+  for (const k of await caches.keys()) if (k === 'hf-shell-v1' || k === 'hf-shell-v2') await caches.delete(k);   // старый кэш без версий
 })()));
 
-const SHELL = 'hf-shell-v2';
+const SHELL = 'hf-shell-v3';   // v3: сброс копий, где под старым адресом мог лечь новый код
 const STATIC = /\.(js|css|woff2|png|jpg|webp|svg|webmanifest)$/;
-const withTimeout = (req, ms) => fetch(req, { signal: AbortSignal.timeout(ms) });
+// AbortSignal.timeout нет в Safari до 16 — без запасного варианта на старых iPhone страница не открывалась бы вовсе
+const withTimeout = (req, ms) => {
+  if (AbortSignal.timeout) return fetch(req, { signal: AbortSignal.timeout(ms) });
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  return fetch(req, { signal: ac.signal }).finally(() => clearTimeout(t));
+};
 self.addEventListener('fetch', e => {
   const r = e.request; if (r.method !== 'GET') return;
   const u = new URL(r.url);
@@ -23,7 +28,8 @@ self.addEventListener('fetch', e => {
       const hit = await c.match(r.url);
       if (hit) return hit;
       const res = await fetch(r);
-      if (res.ok) {
+      // сервер ставит immutable, только если версия в адресе совпала с файлом, — иначе не кладём в кэш
+      if (res.ok && /immutable/.test(res.headers.get('Cache-Control') || '')) {
         await c.put(r.url, res.clone()).catch(() => {});
         // убираем прошлые версии этого файла, чтобы кэш не рос
         for (const k of await c.keys()) { const ku = new URL(k.url); if (ku.pathname === u.pathname && ku.search !== u.search) c.delete(k); }

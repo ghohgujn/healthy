@@ -17,25 +17,7 @@
   <link rel="preload" href="/fonts/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/app.css">
-  <script>
-    /* страховка запуска: если что-то сломалось, вместо пустого экрана — понятное сообщение и кнопка «Обновить» */
-    (function () {
-      var errs = [];
-      window.addEventListener('error', function (e) { errs.push((e.message || 'error') + ' @ ' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0)); });
-      window.addEventListener('unhandledrejection', function (e) { errs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); });
-      setTimeout(function () {
-        if (window.HF) return;
-        try { fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ where: 'boot', msg: errs.join(' | ').slice(0, 900) || 'app.js не запустился', ua: navigator.userAgent }) }); } catch (x) {}
-        var d = document.createElement('div');
-        d.setAttribute('role', 'alert');
-        d.style.cssText = 'position:fixed;inset:0;z-index:999;display:grid;place-content:center;gap:12px;padding:24px;text-align:center;background:#fafaf7;color:#1d1f24;font:16px/1.4 system-ui,sans-serif';
-        d.innerHTML = '<b style="font-size:20px">Приложение не запустилось</b><span>Проверьте интернет и обновите страницу.</span><button style="min-height:48px;padding:0 24px;border:0;border-radius:999px;background:#1d1f24;color:#fff;font:inherit;font-weight:700">Обновить</button><small style="opacity:.55;word-break:break-word"></small>';
-        d.querySelector('small').textContent = errs.slice(0, 2).join(' · ');
-        d.querySelector('button').onclick = function () { location.reload(); };
-        document.body.appendChild(d);
-      }, 7000);
-    })();
-  </script>
+  <script src="/boot.js"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -103,10 +85,10 @@
       <div class="day-seg seg" role="radiogroup" aria-label="Раздел дня"><button role="radio" data-goto="today" aria-checked="true">Питание</button><button role="radio" data-goto="activity" aria-checked="false">Активность</button></div>
     <nav class="week" id="week" aria-label="Выбор дня"></nav>
 
-      <button class="setup-banner" id="setupBanner" hidden><img class="ico3d sb-ico" src="/img/ic/ic-calc.webp" alt="" draggable="false" onerror="this.remove()"><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес — 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
+      <button class="setup-banner" id="setupBanner" hidden><img class="ico3d sb-ico" src="/img/ic/ic-calc.webp" alt="" draggable="false" data-fb=""><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес — 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
 
       <button class="card goal-card" id="goalCard" aria-describedby="gcStep">
-        <span class="gc-top"><span class="gc-emoji" aria-hidden="true"><img class="ico3d" src="/img/ic/ic-target.webp" alt="" draggable="false" onerror="this.replaceWith('🎯')"></span><span class="gc-text"><b id="gcTitle"></b><small id="gcSub"></small></span><span class="gc-weigh" id="gcWeigh" role="button" tabindex="0" aria-label="Записать вес"><img class="ico3d gc-wico" src="/img/ic/ic-scales.webp" alt="" draggable="false" onerror="this.replaceWith('⚖️')"><small>Вес</small></span></span>
+        <span class="gc-top"><span class="gc-emoji" aria-hidden="true"><img class="ico3d" src="/img/ic/ic-target.webp" alt="" draggable="false" data-fb="🎯"></span><span class="gc-text"><b id="gcTitle"></b><small id="gcSub"></small></span><span class="gc-weigh" id="gcWeigh" role="button" tabindex="0" aria-label="Записать вес"><img class="ico3d gc-wico" src="/img/ic/ic-scales.webp" alt="" draggable="false" data-fb="⚖️"><small>Вес</small></span></span>
         <span class="gc-bar" id="gcBar" hidden><i id="gcFill"></i></span>
         <span class="gc-step"><small id="gcLevel"></small><b id="gcStep"></b><span class="gc-dots" id="gcDots" aria-hidden="true"></span></span>
       </button>
@@ -114,7 +96,7 @@
       <section class="card cal-card" aria-labelledby="calTitle">
         <div class="cal-text">
           <p class="num" id="calLeft">0</p>
-          <h2 id="calTitle" class="cal-label h-ico"><img class="ico3d ico-sm" src="/img/ic/ic-fire.webp" alt="" draggable="false" onerror="this.remove()"><span id="calTitleTxt">ккал осталось</span></h2>
+          <h2 id="calTitle" class="cal-label h-ico"><img class="ico3d ico-sm" src="/img/ic/ic-fire.webp" alt="" draggable="false" data-fb=""><span id="calTitleTxt">ккал осталось</span></h2>
           <p class="sub" id="calEaten">съедено 0 из 0</p>
           <p class="sub act-line" id="actLine" hidden></p>
           <button class="link-btn" id="editGoal">Изменить цель</button>
@@ -126,14 +108,14 @@
       </section>
 
       <section class="macros" aria-label="Белки, жиры, углеводы">
-        <div class="card macro" data-m="p"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-protein.webp" alt="" draggable="false" onerror="this.remove()"><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-protein)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Белки</p></div>
-        <div class="card macro" data-m="f"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-fat.webp" alt="" draggable="false" onerror="this.remove()"><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-fat)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Жиры</p></div>
-        <div class="card macro" data-m="c"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-carbs.webp" alt="" draggable="false" onerror="this.remove()"><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-carb)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Углеводы</p></div>
+        <div class="card macro" data-m="p"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-protein.webp" alt="" draggable="false" data-fb=""><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-protein)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Белки</p></div>
+        <div class="card macro" data-m="f"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-fat.webp" alt="" draggable="false" data-fb=""><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-fat)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Жиры</p></div>
+        <div class="card macro" data-m="c"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-carbs.webp" alt="" draggable="false" data-fb=""><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-carb)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Углеводы</p></div>
       </section>
 
       <section class="card water" aria-labelledby="waterTitle">
         <div class="water-head">
-          <img class="ico3d head-ico" src="/img/ic/ic-water.webp" alt="" draggable="false" onerror="this.remove()"><div>
+          <img class="ico3d head-ico" src="/img/ic/ic-water.webp" alt="" draggable="false" data-fb=""><div>
             <h2 id="waterTitle" class="h2">Вода</h2>
             <p class="sub" id="waterText">0 из 2000 мл</p>
           </div>
@@ -153,7 +135,7 @@
           <button class="day-share" id="shareDay" hidden><svg aria-hidden="true"><use href="#i-grid"/></svg>Выложить день</button></div>
         <ul class="meal-list" id="mealList"></ul>
         <div class="empty" id="mealsEmpty">
-          <img class="empty-art" src="/img/plate-empty.webp" alt="" width="120" height="120" onerror="this.remove()">
+          <img class="empty-art" src="/img/plate-empty.webp" alt="" width="120" height="120" data-fb="">
           <p class="empty-title">Пока пусто</p>
           <p class="sub">Нажмите на камеру внизу и сфотографируйте тарелку — посчитаем граммы и КБЖУ.</p>
         </div>
@@ -177,7 +159,7 @@
         <div class="day-acts-head"><h2 class="h2" id="dayActTitle">Сегодня</h2><button class="btn btn-primary btn-sm" id="addActBtn"><svg><use href="#i-plus"/></svg>Тренировка</button></div>
         <ul class="act-list" id="actList"></ul>
         <div class="steps-row card">
-          <img class="ico3d head-ico" src="/img/ic/ic-steps.webp" alt="" draggable="false" onerror="this.remove()"><div><p class="h3">Шаги</p><p class="sub" id="stepsKcal">не учтены</p></div>
+          <img class="ico3d head-ico" src="/img/ic/ic-steps.webp" alt="" draggable="false" data-fb=""><div><p class="h3">Шаги</p><p class="sub" id="stepsKcal">не учтены</p></div>
           <div class="steps-ctl"><button class="btn btn-ghost btn-sm" id="stepsHealth" hidden><svg aria-hidden="true"><use href="#i-heart"/></svg>Из «Здоровья»</button>
           <input class="input steps-input" id="stepsInput" type="number" inputmode="numeric" min="0" max="100000" step="500" placeholder="0" aria-label="Шаги за день"></div>
         </div>
@@ -194,7 +176,7 @@
       <section class="card board" id="board" hidden aria-labelledby="boardTitle">
         <div class="board-head">
           <button class="icon-btn" id="boardPrev" aria-label="Прошлый месяц"><svg style="transform:scaleX(-1)"><use href="#i-chev"/></svg></button>
-          <h2 class="h2 h-ico" id="boardTitle"><img class="ico3d" src="/img/ic/ic-trophy.webp" alt="" draggable="false" onerror="this.remove()">Доска почёта</h2>
+          <h2 class="h2 h-ico" id="boardTitle"><img class="ico3d" src="/img/ic/ic-trophy.webp" alt="" draggable="false" data-fb="">Доска почёта</h2>
           <button class="icon-btn" id="boardNext" aria-label="Следующий месяц"><svg><use href="#i-chev"/></svg></button>
         </div>
         <div class="seg board-seg" role="radiogroup" aria-label="Рейтинг"><button role="radio" data-sort="norm" aria-checked="true">Дни в норме</button><button role="radio" data-sort="path" aria-checked="false">Путь к цели</button></div>
@@ -241,7 +223,7 @@
         <div class="st-insight" id="stInsight"></div>
         <section class="card prof-card adv" id="advMonth" aria-live="polite"></section>
         <div class="card prof-card st-weight">
-          <div class="row-between"><div><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-scales.webp" alt="" draggable="false" onerror="this.remove()">Вес</h2><p class="sub" id="wNow"></p></div>
+          <div class="row-between"><div><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-scales.webp" alt="" draggable="false" data-fb="">Вес</h2><p class="sub" id="wNow"></p></div>
             <div class="weigh"><button class="round-btn" id="weighMinus" aria-label="Меньше на 0,1 кг"><svg><use href="#i-minus"/></svg></button><input class="input" id="weighInput" type="number" inputmode="decimal" step="0.1" min="30" max="300" placeholder="кг" aria-label="Вес сегодня"><button class="round-btn" id="weighPlus" aria-label="Больше на 0,1 кг"><svg><use href="#i-plus"/></svg></button></div></div>
           <div class="w-goalbar" id="wGoal" hidden></div>
           <button class="btn btn-primary st-weigh-btn" id="weighBtn">Записать вес за сегодня</button>
@@ -252,7 +234,7 @@
         </div>
         <div class="st-grid" id="stGrid"></div>
         <div class="card prof-card">
-          <div class="row-between"><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-chart.webp" alt="" draggable="false" onerror="this.remove()"><span id="barsTitle">Калории по дням</span></h2><span class="sub st-legend"><i></i>норма</span></div>
+          <div class="row-between"><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-chart.webp" alt="" draggable="false" data-fb=""><span id="barsTitle">Калории по дням</span></h2><span class="sub st-legend"><i></i>норма</span></div>
           <div class="seg bars-metric" id="barsMetric" role="radiogroup" aria-label="Показатель"><button role="radio" data-m="kcal" aria-checked="true">Калории</button><button role="radio" data-m="p" aria-checked="false">Белок</button><button role="radio" data-m="water" aria-checked="false">Вода</button></div>
           <div class="bars" id="weekBars"></div>
           <p class="bars-detail" id="barsDetail" aria-live="polite">Нажмите на столбик — покажем день</p>
@@ -287,7 +269,7 @@
       <div class="card prof-card" id="accountCard"></div>
       <div class="card prof-card" id="healthCard"></div>
       <div class="card prof-card" id="pushCard" hidden>
-        <div class="row-between"><div><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-bell.webp" alt="" draggable="false" onerror="this.remove()">Уведомления</h2><p class="sub" id="pushCardSub">Сообщения, заявки в друзья и комментарии</p></div></div>
+        <div class="row-between"><div><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-bell.webp" alt="" draggable="false" data-fb="">Уведомления</h2><p class="sub" id="pushCardSub">Сообщения, заявки в друзья и комментарии</p></div></div>
         <div class="push-row" id="pushRow"></div>
         <div class="prefs-list" id="prefsList">
           <label class="push-row"><div><b>Напоминать записать еду</b><small class="sub">Через 45 минут после вашего обычного завтрака, обеда и ужина — только если ещё не записали</small></div><input type="checkbox" class="switch" data-pref="meals"></label>
@@ -440,7 +422,7 @@
     <div class="scrim" data-close></div>
     <section class="sheet voice-sheet" role="dialog" aria-modal="true" aria-labelledby="vsTitle">
       <div class="sheet-head">
-        <h2 class="h2 vs-title" id="vsTitle"><img class="vs-fit" src="/img/fit-mic.webp" alt="" width="44" height="44" onerror="this.remove()">Расскажите, что съели</h2>
+        <h2 class="h2 vs-title" id="vsTitle"><img class="vs-fit" src="/img/fit-mic.webp" alt="" width="44" height="44" data-fb="">Расскажите, что съели</h2>
         <button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button>
       </div>
       <div class="sheet-body vs-body">
