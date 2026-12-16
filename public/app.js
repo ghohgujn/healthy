@@ -622,7 +622,7 @@
 
   async function analyze() {
     abortAnalysis();
-    const my = ++reqSeq, ctrl = new AbortController(), d = draft;
+    const my = ++reqSeq, ctrl = new AbortController(), d = draft, t0 = performance.now();
     inflight = ctrl;
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 52000);   // сервер сам ждёт до 42 с (с запасной моделью) + загрузка фото
@@ -649,12 +649,21 @@
         await new Promise((res, rej) => { const t = setTimeout(res, 1400); ctrl.signal.addEventListener('abort', () => { clearTimeout(t); rej(Object.assign(new Error(), { name: 'AbortError' })); }); });
         data = JSON.parse(JSON.stringify(DEMO));
       } else {
-        const r = await fetch(API, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
-          body: JSON.stringify({ image: d.image, caption: d.caption, model: db.settings.model, history: portionHistory(), plate: +db.settings.plate || 0 }),
-        });
+        const body = JSON.stringify({ image: d.image, caption: d.caption, model: db.settings.model, history: portionHistory(), plate: +db.settings.plate || 0 });
+        // Мобильный интернет рвёт отправку фото («Load failed» в Safari, «Failed to fetch» в Chrome) — это не ответ сервера.
+        // Повторяем сами до 2 раз с паузой, пока не вышло время: человек не должен нажимать «Повторить».
+        let r;
+        for (let attempt = 0; ; attempt++) {
+          try { r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal, body }); break; }
+          catch (e) {
+            if (e.name === 'AbortError' || attempt >= 2 || performance.now() - t0 > 30000) { e.net = true; throw e; }
+            if (my === reqSeq) $('#loadingHint').textContent = 'Связь прервалась — отправляю ещё раз…';
+            await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
+            if (ctrl.signal.aborted) throw Object.assign(new Error(), { name: 'AbortError' });
+          }
+        }
         data = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(data.error || 'Сервер не ответил. Попробуйте ещё раз.');
+        if (!r.ok) throw Object.assign(new Error(data.error || 'Сервер не ответил. Попробуйте ещё раз.'), { status: r.status });
       }
       if (my !== reqSeq || d !== draft) return; // stale response
       if (!data.items || !data.items.length) throw new Error(d.image ? 'Не вижу еды на фото. Сфотографируйте тарелку сверху, целиком.' : 'Не нашёл еды в описании. Напишите блюда и примерное количество.');
@@ -665,9 +674,15 @@
     } catch (err) {
       if (my !== reqSeq || d !== draft) return;
       if (err.name === 'AbortError' && !timedOut) return;
+      // сбой, который сервер мог не увидеть (обрыв связи, таймаут на телефоне), — в журнал сервера, чтобы знать настоящую долю ошибок
+      try {
+        fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', keepalive: true,
+          body: JSON.stringify({ where: 'analyze', msg: `${timedOut ? 'timeout' : err.net ? 'network' : 'http ' + (err.status || '?')} ${Math.round(performance.now() - t0)}ms ${d.image ? Math.round(d.image.length * 0.75 / 1024) + 'KB' : 'text'} online=${navigator.onLine} ${String(err.message || '').slice(0, 120)}` }) });
+      } catch {}
       if (rerun) { $('#mealResult').classList.remove('busy'); $('#saveMeal').disabled = !d.items.length; toast(timedOut ? 'Нейросеть не успела — оставили прежний расчёт' : err.message || 'Не получилось пересчитать'); return; }
       $('#mealErrorText').textContent = timedOut ? 'Нейросеть отвечает слишком долго. Попробуйте ещё раз или переснимите.'
-        : navigator.onLine === false ? 'Нет интернета. Проверьте подключение.' : err.message;
+        : navigator.onLine === false ? 'Нет интернета. Проверьте подключение.'
+        : err.net ? 'Связь со смартфона обрывается. Попробуйте ещё раз — фото уже готово.' : err.message;
       showState('error'); $('#retryBtn').focus();
     } finally { clearTimeout(timer); slow.clear(); if (inflight === ctrl) inflight = null; }
   }

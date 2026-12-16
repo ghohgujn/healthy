@@ -34,6 +34,15 @@ console.error = (...a) => {
     appendFileSync(ERR_LOG, new Date().toISOString() + ' ' + line + '\n', { mode: 0o644 });
   } catch {}
 };
+// Журнал распознаваний (ai.log, до 2 МБ + ai.log.1): строка JSON на каждую попытку — время, модель, загрузка, успех или причина сбоя.
+// Статистика в памяти теряется при перезапуске, а по этому файлу видно настоящую скорость и долю ошибок у людей.
+const AI_LOG = join(DATA, 'ai.log');
+function aiLog(rec) {
+  try {
+    try { if (statSync(AI_LOG).size > 2_000_000) renameSync(AI_LOG, AI_LOG + '.1'); } catch {}
+    appendFileSync(AI_LOG, JSON.stringify({ t: new Date().toISOString(), ...rec }) + '\n', { mode: 0o644 });
+  } catch {}
+}
 const MEDIA = join(DATA, 'media');
 const PORT = Number(process.env.PORT || 3000);
 const KEY = process.env.PROXYAPI_KEY || '';
@@ -707,8 +716,10 @@ async function analyze0(req, res) {
   if (res0?.ok) (res0.model === primary ? cB : cA).abort();   // проигравшего не ждём и не оплачиваем дальше
   for (const f of fails) {
     console.error(`analyze FAIL ${f.model.id} status=${f.status} ${f.ms}ms ${f.why}`);
-    aiStats.push({ at: now(), model: f.model.id, ms: f.ms, ok: false, why: `${f.status ? 'http ' + f.status : ''} ${f.why}`.trim(), kb: Math.round(image.length * 0.75 / 1024), upload_ms: t0 - tIn, prompt: f.usage?.prompt_tokens || 0, out: f.usage?.completion_tokens || 0, reasoning: f.usage?.completion_tokens_details?.reasoning_tokens || 0, effort: REASONING });
+    const fs = { at: now(), model: f.model.id, ms: f.ms, ok: false, why: `${f.status ? 'http ' + f.status : ''} ${f.why}`.trim(), kb: Math.round(image.length * 0.75 / 1024), upload_ms: t0 - tIn, prompt: f.usage?.prompt_tokens || 0, out: f.usage?.completion_tokens || 0, reasoning: f.usage?.completion_tokens_details?.reasoning_tokens || 0, effort: REASONING };
+    aiStats.push(fs); aiLog({ ...fs, photo: !!image, user: !!me });
   }
+  if (!res0?.ok) aiLog({ final: 'fail', total_ms: now() - tIn, photo: !!image, user: !!me });
   if (!res0?.ok) { const sv = fails.find(f => f.salvage); if (sv) res0 = { ok: true, model: sv.model, parsed: sv.salvage, usage: sv.usage || {}, usedReasoning: false }; }
   if (!res0?.ok) {
     while (aiStats.length > 200) aiStats.shift();
@@ -723,6 +734,7 @@ async function analyze0(req, res) {
   const stat = { at: now(), model: model.id, ms: now() - t0, upload_ms: t0 - tIn, kb: Math.round(image.length * 0.75 / 1024),
     prompt: u.prompt_tokens || 0, out: u.completion_tokens || 0, reasoning: u.completion_tokens_details?.reasoning_tokens || 0, effort: res0.usedReasoning ? REASONING : 'off', ok: true, ...(model !== primary ? { fallback: true } : {}) };
   aiStats.push(stat); while (aiStats.length > 200) aiStats.shift();
+  aiLog({ ...stat, final: 'ok', total_ms: now() - tIn, items: parsed.items?.length || 0, conf: parsed.confidence, photo: !!image, user: !!me });
   console.log(`analyze ${model.id}${stat.fallback ? ' (запасная)' : ''} ${stat.ms}ms upload=${stat.upload_ms}ms ${stat.kb}KB tokens in=${stat.prompt} out=${stat.out} reasoning=${stat.reasoning} effort=${stat.effort}`);
   const { bad: _bad, ...result } = parsed;
   send(res, 200, { ...result, model: model.label, ms: stat.ms, ...(stat.fallback ? { fallback: true } : {}) });
