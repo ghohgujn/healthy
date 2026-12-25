@@ -205,12 +205,12 @@
     const num = $('#calLeft');
     tween(num, Math.abs(left)); num.classList.toggle('over', left < 0);
     $('#calTitleTxt').textContent = left < 0 ? 'ккал сверх цели' : 'ккал осталось';
-    $('#calEaten').textContent = `съедено ${r0(t.kcal)} из ${goal}`;
+    $('#calEaten').textContent = `${r0(t.kcal)} из ${goal}`;
     setRing($('#calRing'), t.kcal / goal);
     for (const [m, goal] of [['p', s.p], ['f', s.f], ['c', s.c + Math.round(bonus / 4)]]) {
       const card = document.querySelector(`.macro[data-m="${m}"]`);
-      card.querySelector('.macro-val').innerHTML = `<b>${r0(t[m])}</b>/${goal} г`;
-      setRing(card.querySelector('.ring-fg'), goal ? t[m] / goal : 0);
+      card.querySelector('.macro-val').innerHTML = `<b>${r0(t[m])}</b> / ${goal}`;
+      card.querySelector('.macro-bar i').style.transform = `scaleX(${goal ? Math.min(1, t[m] / goal) : 0})`;
     }
   }
 
@@ -277,13 +277,12 @@
       const t = mealTotals(m.items), li = document.createElement('li'), b = document.createElement('button');
       b.className = 'meal';
       const time = new Date(m.time).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-      b.innerHTML = `${m.thumb ? '<img alt="">' : `<span class="ph" aria-hidden="true"><img src="/img/meal-${{ 'Завтрак': 'breakfast', 'Обед': 'lunch', 'Ужин': 'dinner', 'Перекус': 'snack' }[m.type] || 'dinner'}.webp" alt="" draggable="false" data-fb="${{ 'Завтрак': '🍳', 'Обед': '🍲', 'Ужин': '🍽️', 'Перекус': '🍎' }[m.type] || '🍽️'}"></span>`}
-        <span><span class="meal-top"><span class="meal-title"></span><span class="meal-time"></span></span>
-        <span class="meal-kcal">${r0(t.kcal)} ккал${(m.portion || 1) < 1 ? `<span class="meal-portion">съедено ${Math.round(m.portion * 100)}%</span>` : ''}</span>
-        <span class="meal-macros"><span style="--c:var(--color-protein)">Б ${r0(t.p)}</span><span style="--c:var(--color-fat)">Ж ${r0(t.f)}</span><span style="--c:var(--color-carb)">У ${r0(t.c)}</span></span></span>`;
+      b.innerHTML = `${m.thumb ? '<img alt="">' : `<span class="ph" aria-hidden="true"><svg><use href="#i-${MEAL_ICO[m.type] || 'dinner'}"/></svg></span>`}
+        <span class="meal-main"><span class="meal-title"></span><span class="meal-time"></span></span>
+        <span class="meal-kcal"><b>${r0(t.kcal)}</b><span class="sr-only"> ккал, белки ${r0(t.p)}, жиры ${r0(t.f)}, углеводы ${r0(t.c)}</span></span>`;
       if (m.thumb) b.querySelector('img').src = m.thumb;
       b.querySelector('.meal-title').textContent = m.name;
-      b.querySelector('.meal-time').textContent = `${m.type} · ${time}`;
+      b.querySelector('.meal-time').textContent = `${m.type}, ${time}${(m.portion || 1) < 1 ? `, съедено ${Math.round(m.portion * 100)}%` : ''}`;
       b.onclick = () => openMeal(m);
       if (m.id === freshMeal) { li.classList.add('fresh'); freshMeal = null; setTimeout(() => { const y = li.getBoundingClientRect().top - innerHeight * 0.3; if (Math.abs(y) > 40) scrollBy({ top: y, behavior: 'smooth' }); }, 350); }   // показать, куда легла запись (выше всплывающей подсказки)
       li.appendChild(b); list.appendChild(li);
@@ -317,7 +316,7 @@
     // ступень пройдена: 5 из 7 дней с момента, как её открыли (не раньше чем через 5 дней)
     if (z.level < KAIZEN.length - 1 && marks.filter(Boolean).length >= 5) {
       z.level++; z.since = today(); save();
-      setTimeout(() => { toast(`🎉 Новый уровень! Шаг ${z.level + 1}: ${KAIZEN[z.level].title.toLowerCase()}`, null, null, 5000); $('#goalCard').classList.add('level-up'); setTimeout(() => $('#goalCard').classList.remove('level-up'), 700); }, 400);
+      setTimeout(() => { toast(`Новый уровень! Шаг ${z.level + 1}: ${KAIZEN[z.level].title.toLowerCase()}`, null, null, 5000); $('#goalCard').classList.add('level-up'); setTimeout(() => $('#goalCard').classList.remove('level-up'), 700); }, 400);
       return kaizen();
     }
     return { z, step, marks, week };
@@ -1002,9 +1001,8 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   function renderWhen() {
     const t = draft.time ? new Date(draft.time) : new Date(), type = draft.type || mealType(t);
     $('#mealWhenTxt').textContent = `${type} · ${pad(t.getHours())}:${pad(t.getMinutes())}${draft.day && draft.day !== today() ? ` · ${new Date(draft.day + 'T12:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}` : ''}`;
-    $('#whenType').innerHTML = MEAL_TYPES.map(x => `<button role="radio" type="button" aria-checked="${x === type}" data-type="${x}"><img src="/img/meal-${MEAL_ICO[x]}.webp" alt="" draggable="false" data-fb="">${x}</button>`).join('');
-    const ico = $('#mealWhen img') || $('#mealWhen').insertAdjacentElement('afterbegin', Object.assign(document.createElement('img'), { alt: '', draggable: false, onerror() { this.hidden = true; } }));
-    ico.hidden = false; ico.src = `/img/meal-${MEAL_ICO[type] || 'dinner'}.webp`;
+    $('#whenType').innerHTML = MEAL_TYPES.map(x => `<button role="radio" type="button" aria-checked="${x === type}" data-type="${x}"><svg aria-hidden="true"><use href="#i-${MEAL_ICO[x]}"/></svg>${x}</button>`).join('');
+    $('#mealWhenIco').setAttribute('href', `#i-${MEAL_ICO[type] || 'dinner'}`);
     $('#whenTime').value = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
     $('#whenType').querySelectorAll('[data-type]').forEach(b => b.onclick = () => { for (const d of draft.editing ? [draft] : table) d.type = b.dataset.type; renderWhen(); });
   }
@@ -1221,7 +1219,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   /* ================= v3: activity calendar ================= */
   let calMonth = new Date(); calMonth.setDate(1);
   let actDay = today();
-  const ACT_ICON = { gym: 'i-bolt', street: 'i-bolt', hiit: 'i-bolt', martial: 'i-bolt' };
+  const ACT_ICON = { gym: 'i-dumbbell', street: 'i-dumbbell', run: 'i-steps', walk: 'i-steps', bike: 'i-bike', swim: 'i-waves', hiit: 'i-timer', martial: 'i-bolt', team: 'i-ball', yoga: 'i-leaf', dance: 'i-music' };
   function renderActivity() {
     const y = calMonth.getFullYear(), m = calMonth.getMonth();
     $('#calMonth').textContent = calMonth.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '');
@@ -1253,7 +1251,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     dayObj.acts.forEach(a => {
       const def = HFCalc.ACTIVITIES[a.type], li = document.createElement('li'), b = document.createElement('button');
       b.className = 'act-item';
-      b.innerHTML = `<span class="act-ico"><img src="/img/ic/act-${a.type in HFCalc.ACTIVITIES ? a.type : 'other'}.webp" alt="" draggable="false" data-fb-svg="${ACT_ICON[a.type] || 'i-flame'}"></span><span><b></b><small>${HFCalc.INTENSITY[a.level]} · ${a.min} мин</small></span><span class="act-kcal">≈${HFCalc.activityKcal(a.type, a.level, a.min, db.profile.weight || 75)} ккал</span>`;
+      b.innerHTML = `<span class="act-ico"><svg aria-hidden="true"><use href="#${ACT_ICON[a.type] || 'i-pulse'}"/></svg></span><span><b></b><small>${HFCalc.INTENSITY[a.level]} · ${a.min} мин</small></span><span class="act-kcal">≈${HFCalc.activityKcal(a.type, a.level, a.min, db.profile.weight || 75)} ккал</span>`;
       b.querySelector('b').textContent = def.label;
       b.onclick = () => openAct(a);
       li.appendChild(b); list.appendChild(li);
@@ -1285,7 +1283,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     for (const [k, a] of Object.entries(HFCalc.ACTIVITIES)) {
       const b = document.createElement('button');
       b.className = 'act-type'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(k === actDraft.type));
-      b.innerHTML = `<img src="/img/ic/act-${k}.webp" alt="" draggable="false" data-fb=""><span></span>`; b.lastChild.textContent = a.label;
+      b.innerHTML = `<svg aria-hidden="true"><use href="#${ACT_ICON[k] || 'i-pulse'}"/></svg><span></span>`; b.lastChild.textContent = a.label;
       b.onclick = () => { actDraft.type = k; renderActSheet(); };
       box.appendChild(b);
     }

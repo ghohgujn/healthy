@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Healthy Fit — КБЖУ по фото</title>
   <meta name="description" content="Сфотографируйте еду — получите граммы и КБЖУ за пару секунд. Дневник питания и вода.">
-  <meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1110" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2316181c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icon-180.png">
@@ -23,6 +23,21 @@
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs><filter id="goo" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" result="g"/><feComposite in="SourceGraphic" in2="g" operator="atop"/></filter></defs>
+    <symbol id="i-water" viewBox="0 0 24 24"><path d="M12 2.5c-3.6 4.6-7 8-7 12a7 7 0 0 0 14 0c0-4-3.4-7.4-7-12z" fill="currentColor"/><path d="M8.6 14.6a3.6 3.6 0 0 0 3 3.5" fill="none" stroke="var(--color-card)" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-breakfast" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v8"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="m8 6 4-4 4 4"/><path d="M16 18a4 4 0 0 0-8 0"/></g></symbol>
+    <symbol id="i-lunch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></g></symbol>
+    <symbol id="i-dinner" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></g></symbol>
+    <symbol id="i-snack" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.528V3a1 1 0 0 1 1-1h0"/><path d="M18.237 21A15 15 0 0 0 22 11a6 6 0 0 0-10-4.472A6 6 0 0 0 2 11a15.1 15.1 0 0 0 3.763 10 3 3 0 0 0 3.648.648 5.5 5.5 0 0 1 5.178 0A3 3 0 0 0 18.237 21"/></g></symbol>
+    <symbol id="i-scales" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M7.5 9.5a6.5 6.5 0 0 1 9 0"/><path d="M12 12l1.6-2.8"/></g></symbol>
+    <symbol id="i-steps" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z"/><path d="M16 17h4"/><path d="M4 13h4"/></g></symbol>
+    <symbol id="i-dumbbell" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7v10"/><path d="M3.5 9.5v5"/><path d="M17.5 7v10"/><path d="M20.5 9.5v5"/><path d="M6.5 12h11"/></g></symbol>
+    <symbol id="i-bike" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></g></symbol>
+    <symbol id="i-waves" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1C7 13 7 11 9.5 11c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1C7 19 7 17 9.5 17c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></g></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4"/><path d="M12 14l3-3"/><circle cx="12" cy="14" r="8"/></g></symbol>
+    <symbol id="i-ball" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M4.2 7.5c4.8 2.6 10.800 2.600 15.600 0"/><path d="M4.200 16.500c4.800-2.600 10.800-2.600 15.600 0"/></g></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></g></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></g></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.500 5 17 4.480 19 2c1 2 2 4.180 2 8 0 5.500-4.780 10-10 10Z"/><path d="M2 21c0-3 1.850-5.360 5.080-6C9.500 14.520 12 13 13 12"/></g></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
@@ -85,21 +100,14 @@
       <div class="day-seg seg" role="radiogroup" aria-label="Раздел дня"><button role="radio" data-goto="today" aria-checked="true">Питание</button><button role="radio" data-goto="activity" aria-checked="false">Активность</button></div>
     <nav class="week" id="week" aria-label="Выбор дня"></nav>
 
-      <button class="setup-banner" id="setupBanner" hidden><img class="ico3d sb-ico" src="/img/ic/ic-calc.webp" alt="" draggable="false" data-fb=""><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес — 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
-
-      <button class="card goal-card" id="goalCard" aria-describedby="gcStep">
-        <span class="gc-top"><span class="gc-emoji" aria-hidden="true"><img class="ico3d" src="/img/ic/ic-target.webp" alt="" draggable="false" data-fb="🎯"></span><span class="gc-text"><b id="gcTitle"></b><small id="gcSub"></small></span><span class="gc-weigh" id="gcWeigh" role="button" tabindex="0" aria-label="Записать вес"><img class="ico3d gc-wico" src="/img/ic/ic-scales.webp" alt="" draggable="false" data-fb="⚖️"><small>Вес</small></span></span>
-        <span class="gc-bar" id="gcBar" hidden><i id="gcFill"></i></span>
-        <span class="gc-step"><small id="gcLevel"></small><b id="gcStep"></b><span class="gc-dots" id="gcDots" aria-hidden="true"></span></span>
-      </button>
+      <button class="setup-banner" id="setupBanner" hidden><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес — 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
 
       <section class="card cal-card" aria-labelledby="calTitle">
         <div class="cal-text">
           <p class="num" id="calLeft">0</p>
-          <h2 id="calTitle" class="cal-label h-ico"><img class="ico3d ico-sm" src="/img/ic/ic-fire.webp" alt="" draggable="false" data-fb=""><span id="calTitleTxt">ккал осталось</span></h2>
-          <p class="sub" id="calEaten">съедено 0 из 0</p>
+          <h2 id="calTitle" class="cal-label h-ico"><span id="calTitleTxt">ккал осталось</span></h2>
+          <div class="cal-foot"><p class="sub" id="calEaten">съедено 0 из 0</p><button class="link-btn" id="editGoal" aria-label="Изменить цель">Изменить</button></div>
           <p class="sub act-line" id="actLine" hidden></p>
-          <button class="link-btn" id="editGoal">Изменить цель</button>
         </div>
         <svg class="ring ring-lg" viewBox="0 0 120 120" aria-hidden="true">
           <circle class="ring-bg" cx="60" cy="60" r="50"/>
@@ -108,14 +116,14 @@
       </section>
 
       <section class="macros" aria-label="Белки, жиры, углеводы">
-        <div class="card macro" data-m="p"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-protein.webp" alt="" draggable="false" data-fb=""><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-protein)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Белки</p></div>
-        <div class="card macro" data-m="f"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-fat.webp" alt="" draggable="false" data-fb=""><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-fat)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Жиры</p></div>
-        <div class="card macro" data-m="c"><span class="macro-ring"><img class="ico3d macro-ico" src="/img/ic/ic-carbs.webp" alt="" draggable="false" data-fb=""><svg class="ring ring-sm" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="48"/><circle class="ring-fg" cx="60" cy="60" r="48" style="--c: var(--color-carb)"/></svg></span><p class="macro-val"><b>0</b>/0 г</p><p class="macro-name">Углеводы</p></div>
+        <div class="card macro" data-m="p"><p class="macro-name">Белки</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span></div>
+        <div class="card macro" data-m="f"><p class="macro-name">Жиры</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span></div>
+        <div class="card macro" data-m="c"><p class="macro-name">Углеводы</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span></div>
       </section>
 
       <section class="card water" aria-labelledby="waterTitle">
         <div class="water-head">
-          <img class="ico3d head-ico" src="/img/ic/ic-water.webp" alt="" draggable="false" data-fb=""><div>
+          <svg class="head-ico ico-water" aria-hidden="true"><use href="#i-water"/></svg><div>
             <h2 id="waterTitle" class="h2">Вода</h2>
             <p class="sub" id="waterText">0 из 2000 мл</p>
           </div>
@@ -128,18 +136,23 @@
         <div class="water-bar" aria-hidden="true"><span id="waterBarFill"></span></div>
       </section>
 
-      <section class="card adv" id="advToday" aria-live="polite"></section>
-
       <section class="meals" aria-labelledby="mealsTitle">
         <div class="meals-head"><h2 id="mealsTitle" class="h2 meals-title">Приёмы пищи</h2>
           <button class="day-share" id="shareDay" hidden><svg aria-hidden="true"><use href="#i-grid"/></svg>Выложить день</button></div>
         <ul class="meal-list" id="mealList"></ul>
         <div class="empty" id="mealsEmpty">
-          <img class="empty-art" src="/img/plate-empty.webp" alt="" width="120" height="120" data-fb="">
           <p class="empty-title">Пока пусто</p>
           <p class="sub">Нажмите на камеру внизу и сфотографируйте тарелку — посчитаем граммы и КБЖУ.</p>
         </div>
       </section>
+
+      <button class="card goal-card" id="goalCard" aria-describedby="gcStep">
+        <span class="gc-top"><span class="gc-text"><b id="gcTitle"></b><small id="gcSub"></small></span><span class="gc-weigh" id="gcWeigh" role="button" tabindex="0" aria-label="Записать вес"><svg class="gc-wico" aria-hidden="true"><use href="#i-scales"/></svg><small>Вес</small></span></span>
+        <span class="gc-bar" id="gcBar" hidden><i id="gcFill"></i></span>
+        <span class="gc-step"><small id="gcLevel"></small><b id="gcStep"></b><span class="gc-dots" id="gcDots" aria-hidden="true"></span></span>
+      </button>
+
+      <section class="card adv" id="advToday" aria-live="polite"></section>
     </main>
 
     <section class="tab" id="tab-activity" hidden aria-labelledby="actTitle">
@@ -159,7 +172,7 @@
         <div class="day-acts-head"><h2 class="h2" id="dayActTitle">Сегодня</h2><button class="btn btn-primary btn-sm" id="addActBtn"><svg><use href="#i-plus"/></svg>Тренировка</button></div>
         <ul class="act-list" id="actList"></ul>
         <div class="steps-row card">
-          <img class="ico3d head-ico" src="/img/ic/ic-steps.webp" alt="" draggable="false" data-fb=""><div><p class="h3">Шаги</p><p class="sub" id="stepsKcal">не учтены</p></div>
+          <svg class="head-ico" aria-hidden="true"><use href="#i-steps"/></svg><div><p class="h3">Шаги</p><p class="sub" id="stepsKcal">не учтены</p></div>
           <div class="steps-ctl"><button class="btn btn-ghost btn-sm" id="stepsHealth" hidden><svg aria-hidden="true"><use href="#i-heart"/></svg>Из «Здоровья»</button>
           <input class="input steps-input" id="stepsInput" type="number" inputmode="numeric" min="0" max="100000" step="500" placeholder="0" aria-label="Шаги за день"></div>
         </div>
@@ -176,7 +189,7 @@
       <section class="card board" id="board" hidden aria-labelledby="boardTitle">
         <div class="board-head">
           <button class="icon-btn" id="boardPrev" aria-label="Прошлый месяц"><svg style="transform:scaleX(-1)"><use href="#i-chev"/></svg></button>
-          <h2 class="h2 h-ico" id="boardTitle"><img class="ico3d" src="/img/ic/ic-trophy.webp" alt="" draggable="false" data-fb="">Доска почёта</h2>
+          <h2 class="h2 h-ico" id="boardTitle">Доска почёта</h2>
           <button class="icon-btn" id="boardNext" aria-label="Следующий месяц"><svg><use href="#i-chev"/></svg></button>
         </div>
         <div class="seg board-seg" role="radiogroup" aria-label="Рейтинг"><button role="radio" data-sort="norm" aria-checked="true">Дни в норме</button><button role="radio" data-sort="path" aria-checked="false">Путь к цели</button></div>
@@ -223,7 +236,7 @@
         <div class="st-insight" id="stInsight"></div>
         <section class="card prof-card adv" id="advMonth" aria-live="polite"></section>
         <div class="card prof-card st-weight">
-          <div class="row-between"><div><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-scales.webp" alt="" draggable="false" data-fb="">Вес</h2><p class="sub" id="wNow"></p></div>
+          <div class="row-between"><div><h2 class="h2 h-ico">Вес</h2><p class="sub" id="wNow"></p></div>
             <div class="weigh"><button class="round-btn" id="weighMinus" aria-label="Меньше на 0,1 кг"><svg><use href="#i-minus"/></svg></button><input class="input" id="weighInput" type="number" inputmode="decimal" step="0.1" min="30" max="300" placeholder="кг" aria-label="Вес сегодня"><button class="round-btn" id="weighPlus" aria-label="Больше на 0,1 кг"><svg><use href="#i-plus"/></svg></button></div></div>
           <div class="w-goalbar" id="wGoal" hidden></div>
           <button class="btn btn-primary st-weigh-btn" id="weighBtn">Записать вес за сегодня</button>
@@ -234,7 +247,7 @@
         </div>
         <div class="st-grid" id="stGrid"></div>
         <div class="card prof-card">
-          <div class="row-between"><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-chart.webp" alt="" draggable="false" data-fb=""><span id="barsTitle">Калории по дням</span></h2><span class="sub st-legend"><i></i>норма</span></div>
+          <div class="row-between"><h2 class="h2 h-ico"><span id="barsTitle">Калории по дням</span></h2><span class="sub st-legend"><i></i>норма</span></div>
           <div class="seg bars-metric" id="barsMetric" role="radiogroup" aria-label="Показатель"><button role="radio" data-m="kcal" aria-checked="true">Калории</button><button role="radio" data-m="p" aria-checked="false">Белок</button><button role="radio" data-m="water" aria-checked="false">Вода</button></div>
           <div class="bars" id="weekBars"></div>
           <p class="bars-detail" id="barsDetail" aria-live="polite">Нажмите на столбик — покажем день</p>
@@ -269,7 +282,7 @@
       <div class="card prof-card" id="accountCard"></div>
       <div class="card prof-card" id="healthCard"></div>
       <div class="card prof-card" id="pushCard" hidden>
-        <div class="row-between"><div><h2 class="h2 h-ico"><img class="ico3d" src="/img/ic/ic-bell.webp" alt="" draggable="false" data-fb="">Уведомления</h2><p class="sub" id="pushCardSub">Сообщения, заявки в друзья и комментарии</p></div></div>
+        <div class="row-between"><div><h2 class="h2 h-ico">Уведомления</h2><p class="sub" id="pushCardSub">Сообщения, заявки в друзья и комментарии</p></div></div>
         <div class="push-row" id="pushRow"></div>
         <div class="prefs-list" id="prefsList">
           <label class="push-row"><div><b>Напоминать записать еду</b><small class="sub">Через 45 минут после вашего обычного завтрака, обеда и ужина — только если ещё не записали</small></div><input type="checkbox" class="switch" data-pref="meals"></label>
@@ -358,7 +371,7 @@
           <div class="dish-bar" id="dishBar" role="group" aria-label="Блюда этого приёма пищи" hidden></div>
           <div class="mr-head">
             <h2 class="meal-name" id="mealName"></h2>
-            <button class="when-chip" id="mealWhen" type="button" aria-haspopup="true" aria-expanded="false"><span id="mealWhenTxt">Обед · 14:30</span><svg aria-hidden="true"><use href="#i-chev"/></svg></button>
+            <button class="when-chip" id="mealWhen" type="button" aria-haspopup="true" aria-expanded="false"><svg class="when-ico" aria-hidden="true"><use id="mealWhenIco" href="#i-dinner"/></svg><span id="mealWhenTxt">Обед · 14:30</span><svg aria-hidden="true"><use href="#i-chev"/></svg></button>
           </div>
           <div class="when-pick" id="whenPick" hidden>
             <div class="seg seg-wrap" id="whenType" role="radiogroup" aria-label="Приём пищи"></div>
@@ -420,7 +433,7 @@
     <div class="scrim" data-close></div>
     <section class="sheet voice-sheet" role="dialog" aria-modal="true" aria-labelledby="vsTitle">
       <div class="sheet-head">
-        <h2 class="h2 vs-title" id="vsTitle"><img class="vs-fit" src="/img/fit-mic.webp" alt="" width="44" height="44" data-fb="">Расскажите, что съели</h2>
+        <h2 class="h2 vs-title" id="vsTitle">Расскажите, что съели</h2>
         <button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button>
       </div>
       <div class="sheet-body vs-body">

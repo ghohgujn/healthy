@@ -72,8 +72,8 @@
   /* ---------- рисуем карточки на canvas ---------- */
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   // цвета карточки — светлая тема всегда: превью в мессенджере должно быть одинаковым у всех
-  const C = { paper: '#fbfbf9', card: '#ffffff', paper2: '#f1f1ee', rule: '#e4e4df', ink: '#1a1c20', ink2: '#3b3e45', muted: '#6b6f78',
-    p: '#de6a52', f: '#d9952a', c: '#4f86c8', streak: '#ec7a2a', ok: '#3c9d6c' };
+  const C = { paper: '#f3f4f2', card: '#ffffff', paper2: '#eceeeb', rule: '#e3e6e2', ink: '#151816', ink2: '#333835', muted: '#5f6661',
+    p: '#de6a52', f: '#d9952a', c: '#4f86c8', streak: '#ec7a2a', ok: '#1f7d47' };
   const FONT = '"Onest", system-ui, -apple-system, "Segoe UI", sans-serif';
   const font = (w, px) => `${w} ${px}px ${FONT}`;
   async function fonts() { try { await Promise.all([document.fonts.load(font(800, 40)), document.fonts.load(font(500, 20)), document.fonts.load(font(700, 20))]); } catch {} }

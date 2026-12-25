@@ -86,8 +86,6 @@
   const MASCOT = `<svg class="fit" viewBox="0 0 64 64" aria-hidden="true"><path class="fit-leaf" d="M33 10c2-6 9-8 14-6-1 6-7 10-14 8z"/><path class="fit-stem" d="M32 14c0-3 1-5 2-6"/>
     <ellipse class="fit-body" cx="32" cy="38" rx="22" ry="21"/><ellipse class="fit-cheek" cx="19" cy="43" rx="4" ry="2.6"/><ellipse class="fit-cheek" cx="45" cy="43" rx="4" ry="2.6"/>
     <g class="fit-eyes"><ellipse cx="24" cy="35" rx="3.2" ry="4"/><ellipse cx="40" cy="35" rx="3.2" ry="4"/></g><path class="fit-mouth" d="M26 45q6 5 12 0"/></svg>`;
-  const FIT_IMG = { idle: '/img/fit-idle.webp', think: '/img/fit-think.webp', happy: '/img/fit-happy.webp', sleep: '/img/fit-sleep.webp' };
-  const fitPic = state => `<img class="fit fit-pic" src="${FIT_IMG[state]}" alt="" draggable="false" data-fb-mascot="">`;
   // разговор за день: вопросы и ответы, чтобы Фит помнил контекст и можно было пролистать беседу
   const threadKey = scope => 'hf.advice.thread.' + scope;
   const getThread = scope => { try { const t = JSON.parse(localStorage.getItem(threadKey(scope)) || 'null'); return t && (scope === 'month' || t.day === HF.today()) ? t.list : []; } catch { return []; } };
@@ -114,7 +112,7 @@
     const n = dayOf(k)?.meals?.length || 0;
     if (!n) return `${hi}! Пока ничего не записано — подскажу, с чего начать день.`;
     if (left > 150) return `${hi}! Осталось ${left} ккал — помогу распределить, чтобы закрыть день в норме.`;
-    if (left >= -150) return `${hi}! Вы почти точно в норме — отличный день 👏`;
+    if (left >= -150) return `${hi}! Вы почти точно в норме — отличный день`;
     return `${hi}! Сегодня +${-left} ккал — без паники, подскажу, как сгладить.`;
   }
   const busy = { today: false, month: false };
@@ -145,8 +143,7 @@
     const box = $(scope === 'today' ? '#advToday' : '#advMonth'); if (!box) return;
     const me = S()?.me, c = getCache(scope), fresh = c && (scope === 'month' ? c.day === HF.today() || Date.now() - c.r.at < 3 * 864e5 : c.day === HF.today());
     const title = scope === 'today' ? 'Фит · советник' : 'Фит · разбор месяца';
-    const h = new Date().getHours(), state = busy[scope] ? 'think' : fresh ? 'happy' : h >= 23 || h < 6 ? 'sleep' : 'idle';
-    const head = `<div class="adv-head"><span class="adv-fit is-${state}">${fitPic(state)}</span><div><h2 class="h2">${title}</h2>
+    const head = `<div class="adv-head"><div><h2 class="h2">${title}</h2>
       <p class="sub">${busy[scope] ? 'думаю над вашими цифрами…' : fresh ? `ответил в ${hm(c.r.at)}` : 'персональный ИИ-нутрициолог'}</p></div>
       ${scope === 'today' && me ? '<button type="button" class="adv-chat" data-adv-chat aria-label="Открыть чат с Фитом"><svg aria-hidden="true"><use href="#i-chat"/></svg></button>' : ''}</div>`;
     const quick = q => `<div class="adv-quick">${QUICK[scope].map(x => `<button type="button" class="adv-q" data-ask="${esc(x)}">${esc(x)}</button>`).join('')}</div>
