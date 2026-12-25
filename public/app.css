@@ -2306,7 +2306,7 @@ img { outline: 1px solid oklch(0% 0 0 / 0.08); outline-offset: -1px; }
 .macro-val { margin: 2px 0 0; } .macro-val b { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
 .macro-bar { display: block; height: 4px; margin-top: 10px; border-radius: 2px; background: var(--color-paper-2); overflow: hidden; }
 .macro-bar i { display: block; height: 100%; border-radius: inherit; background: var(--color-ink); transform-origin: 0 0; transform: scaleX(0); transition: transform var(--dur-slow) var(--ease-out); }
-.meals { margin: 22px 0 10px; } .meals-head { padding-inline: 4px; }
+.meals { margin: 22px 0 10px; } .meals-head { padding-inline: 4px; min-height: 44px; margin-bottom: 4px; }
 .day-share { background: transparent; color: var(--color-primary); font-weight: 500; padding: 0; min-height: 44px; }
 .meal-list { gap: 0; padding: 4px 16px; border-radius: var(--radius-card); background: var(--color-card); } .meal-list:empty { display: none; }
 .meal-list li + li { border-top: 1px solid var(--color-rule); }
