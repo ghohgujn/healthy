@@ -28,6 +28,11 @@ const NUDGE = 90;                                 // повтор «нагово
 const EVENING = 1275;                             // 21:15 — «день почти пустой»
 const WATER = [[630, 0.15], [750, 0.3], [870, 0.45], [990, 0.6], [1140, 0.8]];   // 10:30 … 19:00 — доля нормы к этому часу
 
+const WEIGH = 500;                                // 8:20, до завтрака
+
+// нейросеть любит длинные тире, а в приложении их нет: диапазон пишем через дефис, вставку через запятую
+export const plainDash = s => String(s ?? '').replace(/\s*[—–]\s*(?=\d)(?<=\d\s*[—–]\s*)/g, '-').replace(/^\s*[—–]\s*/gm, '').replace(/([.!?:;,])\s*[—–]\s*/g, '$1 ').replace(/\s+[—–]\s+/g, ', ').replace(/[—–]/g, '-');
+
 const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
 
 // привычное время каждого приёма: медиана за последние дни, если записей в окне хотя бы 3
@@ -45,29 +50,36 @@ export function usualMealTimes(days, tz, today) {
 }
 
 const MEAL_TEXT = [
-  'Записали завтрак? 📸 Одно фото — и граммы с КБЖУ готовы.',
-  'Как обед? Сфотографируйте или наговорите — 10 секунд, и день под контролем.',
-  'Ужин уже был? Запишите его — так итоги дня будут честными 🌙',
+  'Записали завтрак? 📸 Одно фото, и граммы с КБЖУ готовы.',
+  'Как обед? Сфотографируйте или наговорите: 10 секунд, и день под контролем.',
+  'Ужин уже был? Запишите его, так итоги дня будут честными 🌙',
 ];
 const MEAL_NAME = ['завтрак', 'обед', 'ужин'];
 const NUDGE_TEXT = [
-  'Забыли записать завтрак? Не страшно — нажмите и просто скажите, что ели. Примерно лучше, чем ничего 🎙️',
-  'Обед так и не записан. Скажите голосом одну фразу — «гречка с курицей и салат» — остальное посчитаю я 🎙️',
-  'Ужин не записан. 10 секунд голосом — и день закрыт. Лучше примерно, чем пустой день 🎙️',
+  'Забыли записать завтрак? Не страшно, нажмите и просто скажите, что ели. Примерно лучше, чем ничего 🎙️',
+  'Обед так и не записан. Скажите голосом одну фразу: «гречка с курицей и салат», остальное посчитаю я 🎙️',
+  'Ужин не записан. 10 секунд голосом, и день закрыт. Лучше примерно, чем пустой день 🎙️',
 ];
-const EVENING_TEXT = 'Сегодня почти ничего не записано. Наговорите весь день одной фразой — я разложу по приёмам и посчитаю 🎙️';
+const EVENING_TEXT = 'Сегодня почти ничего не записано. Наговорите весь день одной фразой, я разложу по приёмам и посчитаю 🎙️';
+const WEIGH_TEXT = 'Пора взвеситься ⚖️ Лучше сейчас, натощак. Один раз в неделю, и путь к цели виден честно.';
 const WATER_TEXT = [
   'Время стакана воды 💧 Отметьте его в дневнике.',
-  'Пора выпить воды 💧 Один стакан — и отметка в дневнике.',
+  'Пора выпить воды 💧 Один стакан, и отметка в дневнике.',
   'Вода отстаёт от нормы 💧 Выпейте стакан и отметьте.',
-  'Полдня позади, а воды меньше половины 💧 Стакан — прямо сейчас.',
-  'До нормы воды ещё далеко 💧 Пара стаканов до вечера — и готово.',
+  'Полдня позади, а воды меньше половины 💧 Стакан прямо сейчас.',
+  'До нормы воды ещё далеко 💧 Пара стаканов до вечера, и готово.',
 ];
 
 // Какое напоминание пора отправить сейчас (или null). sent(kind) — отправляли ли уже сегодня.
-export function dueReminder({ minute, now, tz, day, usual, waterGoal, prefs, sent }) {
+export function dueReminder({ minute, now, tz, day, usual, waterGoal, prefs, sent, today, weights }) {
   if (minute >= QUIET_FROM || minute < QUIET_TO) return null;
   const meals = Array.isArray(day?.meals) ? day.meals : [];
+  // вес: раз в неделю утром. Не взвесился в этот день, напомним ещё через неделю, а не каждый день подряд
+  if (prefs.weigh && minute >= WEIGH && minute < WEIGH + SLOT && !sent('weigh')) {
+    const last = (Array.isArray(weights) ? weights : []).map(w => String(w?.date || '')).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().at(-1);
+    const n = last && today ? Math.round((Date.parse(today + 'T12:00Z') - Date.parse(last + 'T12:00Z')) / 864e5) : 0;
+    if (n >= 7 && n % 7 === 0) return { kind: 'weigh', body: WEIGH_TEXT, url: '/?weigh=1' };
+  }
   const recentMeal = meals.some(m => +m?.time > 0 && now - m.time < 90 * 60_000);
   if (prefs.meals) for (let i = 0; i < 3; i++) {
     const at = usual[i] + AFTER;
@@ -99,7 +111,7 @@ export function dueReminder({ minute, now, tz, day, usual, waterGoal, prefs, sen
   return null;
 }
 
-export const PREFS_DEFAULT = { meals: true, water: true, tomato: true, board: true };
+export const PREFS_DEFAULT = { meals: true, water: true, weigh: true, tomato: true, board: true };
 export function cleanPrefs(v) {
   const out = { ...PREFS_DEFAULT };
   for (const k of Object.keys(PREFS_DEFAULT)) if (typeof v?.[k] === 'boolean') out[k] = v[k];

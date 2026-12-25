@@ -49,7 +49,7 @@
   };
   const avaHTML = (u, cls = '') => u?.bot ? `<span class="avatar bot-ava ${cls}">${BOT_AVA}</span>` : u?.avatar ? `<span class="avatar ${cls}" style="background-image:url('${esc(u.avatar)}')"></span>` : `<span class="avatar ${cls}">${esc((u?.name || '?').charAt(0).toUpperCase())}</span>`;
   const flameBadge = f => !f || f.state === 'none' ? '' :
-    `<i class="flame-b ${f.state}" title="${f.state === 'out' ? 'Огонёк погас' : f.state === 'risk' ? 'Напишите друг другу сегодня' : 'Огонёк дружбы'}">${HFFlame.svg(f.state === 'out' ? 0 : f.count, { live: false })}${f.count}</i>`;
+    `<i class="flame-b ${f.state}" title="${f.state === 'out' ? 'Огонёк погас' : f.state === 'risk' ? 'Напишите друг другу сегодня' : 'Огонёк дружбы'}">${HFFlame.flame(f.state === 'out' ? 0 : f.count, { live: false })}${f.count}</i>`;
   const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
   const timeAgo = t => {
     const d = new Date(t), n = new Date();
@@ -124,7 +124,7 @@
   function stats() {
     const s = HF.streakInfo(), d = new Date(); let w = 0;
     for (let i = 0; i < 30; i++) { const k = HF.keyOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - i)); if (HF.db.days[k]?.acts?.length) w++; }
-    return { streak: s.count, best: s.best, workouts30: w, goal: HF.db.profile.goal };
+    return { streak: s.count, best: s.best, workouts30: w, goal: HF.db.profile.goal, medals: HFMedals.publicIds() };
   }
   function renderAccountCard() {
     const c = $('#accountCard'); if (!c) return;
@@ -132,12 +132,12 @@
       $('#goAuth').onclick = () => HF.showTab('chats'); return; }
     c.innerHTML = `<div class="row-between"><div><h2 class="h2">Аккаунт</h2><p class="sub" id="syncInfo">Копия дневника в облаке включена</p></div>
       <button class="btn btn-ghost btn-sm" id="logoutBtn">Выйти</button></div>
-      <label class="field"><span class="field-label">Короткое имя — по нему вас находят друзья</span>
+      <label class="field"><span class="field-label">Короткое имя: по нему вас находят друзья</span>
         <span class="uname"><span>@</span><input class="input" id="unameInput" maxlength="20" autocapitalize="none" spellcheck="false" autocomplete="username" value="${esc(me.username)}"></span></label>
       <p class="sub small" id="unameHint"></p>
-      <label class="push-row share-sum"><div><b>Друзья видят мою сводку</b><p class="sub small">Калории и БЖУ за сегодня — только друзьям</p></div>
+      <label class="push-row share-sum"><div><b>Друзья видят мою сводку</b><p class="sub small">Калории и БЖУ за сегодня: только друзьям</p></div>
         <input type="checkbox" class="switch" id="shareSummary" ${me.shareSummary === false ? '' : 'checked'}></label>
-      <div class="push-row inv-row"><div><b>Пригласить друзей</b><p class="sub small">По ссылке — сразу в друзьях, без поиска и заявок</p></div><button class="btn btn-primary btn-sm" id="inviteOpen"><svg aria-hidden="true"><use href="#i-user-plus"/></svg>Позвать</button></div>
+      <div class="push-row inv-row"><div><b>Пригласить друзей</b><p class="sub small">По ссылке сразу в друзьях, без поиска и заявок</p></div><button class="btn btn-primary btn-sm" id="inviteOpen"><svg aria-hidden="true"><use href="#i-user-plus"/></svg>Позвать</button></div>
       <div id="myCoachRow"></div>
       ${me.admin ? '<div class="push-row"><div><b>Админ-панель</b><p class="sub small">Пользователи, разбор ошибок, скорость нейросети</p></div><button class="btn btn-ghost btn-sm" id="adminOpen">Открыть</button></div>' : ''}
       ${canOfferInstall() ? '<div class="push-row"><div><b>Приложение на экране «Домой»</b><p class="sub small">Быстрый запуск и уведомления</p></div><button class="btn btn-ghost btn-sm" id="installOpen">Установить</button></div>' : ''}`;
@@ -175,8 +175,8 @@
       if (saved) {
         const name = ''; HF.db = HF.validDb({ days: {}, profile: { name } }); HF.media?.clear(); HF.save(); HF.photos?.clear();
         for (const k of ['hf.syncAt', 'hf.ref', 'hf.refPost']) try { localStorage.removeItem(k); } catch {}
-        HF.render(); HF.toast('Вы вышли. Дневник сохранён в облаке — войдите, и он вернётся');
-      } else HF.toast('Вы вышли. Нет связи — дневник оставлен на этом телефоне, чтобы ничего не потерять', null, null, 7000);
+        HF.render(); HF.toast('Вы вышли. Дневник сохранён в облаке. Войдите, и он вернётся');
+      } else HF.toast('Вы вышли. Нет связи. Дневник оставлен на этом телефоне, чтобы ничего не потерять', null, null, 7000);
       boot();
     };
   }
@@ -304,14 +304,14 @@
     if (silent) return;
     if (!fresh) HF.toast('Команда не достучалась до сервера: в ней не ваш адрес. Нажмите «Добавить» и вставьте адрес, когда «Команды» спросят.', 'Открыть', openHealth, 9000);
     else if (!L.ok) HF.toast(`Команда прислала данные, но в них нет шагов и калорий: «${(L.raw || 'пусто').slice(0, 80)}». Проверьте поля steps и active_kcal.`, 'Открыть', openHealth, 10000);
-    else HF.toast('Данные пришли, но за другой день — проверьте «Дата начала: Сегодня» в команде', 'Открыть', openHealth, 8000);
+    else HF.toast('Данные пришли, но за другой день. Проверьте «Дата начала: Сегодня» в команде', 'Открыть', openHealth, 8000);
   }
   window.HFHealth = { run: runShortcut, afterSync, ready: () => isIOS && lsGet('hf.hcOk') === '1' };
   function renderHealthCard() {
     const c = $('#healthCard'); if (!c) return;
     const last = lastHealth(), ok = isIOS && lsGet('hf.hcOk') === '1';
     c.innerHTML = `<div class="row-between"><div><h2 class="h2">«Здоровье» и браслеты</h2>
-      <p class="sub">${last ? `Обновлено: ${new Date(last + 'T12:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}` : 'Шаги и активные калории — автоматически'}</p></div>
+      <p class="sub">${last ? `Обновлено: ${new Date(last + 'T12:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}` : 'Шаги и активные калории: автоматически'}</p></div>
       ${ok ? '<button class="btn btn-primary btn-sm" id="healthSync">Обновить</button>' : `<button class="btn btn-ghost btn-sm" id="healthOpen">${last ? 'Настроить' : 'Подключить'}</button>`}</div>
       ${ok ? '<button class="link-btn small" id="healthOpen">Настройки и автообновление</button>' : ''}`;
     $('#healthOpen').onclick = openHealth;
@@ -329,33 +329,33 @@
     const ios = `
       <ol class="hc-steps">
         <li class="${added ? 'done' : 'now'}"><div><b>Добавьте команду</b>
-          <p class="sub small">Адрес уже скопирован — в «Командах» нажмите «Вставить» и «Добавить».</p></div>
+          <p class="sub small">Адрес уже скопирован. В «Командах» нажмите «Вставить» и «Добавить».</p></div>
           ${link ? `<button class="btn ${added ? 'btn-ghost' : 'btn-primary'} btn-sm" id="hcAdd">${added ? 'Ещё раз' : 'Добавить'}</button>` : ''}</li>
         <li class="${ok ? 'done' : added ? 'now' : ''}"><div><b>Запустите один раз</b>
-          <p class="sub small">Разрешите доступ к шагам и энергии. Дальше — кнопка «Обновить».</p></div>
+          <p class="sub small">Разрешите доступ к шагам и энергии. Дальше: кнопка «Обновить».</p></div>
           <button class="btn ${added && !ok ? 'btn-primary' : 'btn-ghost'} btn-sm" id="hcRun">Запустить</button></li>
         <li class="${lsGet('hf.hcAuto') === '1' ? 'done' : ''}"><div><b>Чтобы не запускать вручную</b>
-          <p class="sub small">Apple не даёт сайтам читать «Здоровье» в фоне, но «Команды» могут сами: «Автоматизация» → <b>+</b> → «Время суток» → 13:00, «Ежедневно» → <b>«Запускать сразу»</b> → «${SC_NAME}». Повторите для 18:00 и 22:30 — шаги будут обновляться весь день без вас.</p></div>
+          <p class="sub small">Apple не даёт сайтам читать «Здоровье» в фоне, но «Команды» могут сами: «Автоматизация» → <b>+</b> → «Время суток» → 13:00, «Ежедневно» → <b>«Запускать сразу»</b> → «${SC_NAME}». Повторите для 18:00 и 22:30, шаги будут обновляться весь день без вас.</p></div>
           <button class="btn btn-ghost btn-sm" id="hcAuto">${lsGet('hf.hcAuto') === '1' ? 'Готово ✓' : 'Сделал'}</button></li>
       </ol>
-      ${link ? '' : `<p class="plan-warn">Готовая команда ещё не опубликована — пока соберите её сами по инструкции ниже (2 минуты).</p>`}
+      ${link ? '' : `<p class="plan-warn">Готовая команда ещё не опубликована. Пока соберите её сами по инструкции ниже (2 минуты).</p>`}
       <details class="hg"${link ? '' : ' open'}><summary>Собрать команду вручную</summary><ol>
         <li>«Команды» → <b>+</b> → назовите <b>${SC_NAME}</b>.</li>
-        <li><b>Текст</b> — вставьте ваш адрес (кнопка «Копировать» ниже).</li>
-        <li><b>Найти образцы здоровья</b>: тип — «Шаги», дата начала — «Сегодня», <b>«Группировать» — «День»</b> (так шаги сложатся в одно число).</li>
-        <li>Ещё раз <b>Найти образцы здоровья</b>: «Активная энергия», «Сегодня», «Группировать» — «День», единица — «ккал».</li>
-        <li><b>Получить содержимое URL</b>: URL — переменная «Текст»; «Показать больше» → метод <b>POST</b>, тело <b>JSON</b> → «Добавить поле» → «Число»: <code>steps</code> = первые «Образцы здоровья» (тап по переменной → «Значение»), <code>active_kcal</code> = вторые → «Значение».</li>
+        <li><b>Текст</b>: вставьте ваш адрес (кнопка «Копировать» ниже).</li>
+        <li><b>Найти образцы здоровья</b>: тип «Шаги», дата начала «Сегодня», <b>«Группировать»: «День»</b> (так шаги сложатся в одно число).</li>
+        <li>Ещё раз <b>Найти образцы здоровья</b>: «Активная энергия», «Сегодня», «Группировать»: «День», единица «ккал».</li>
+        <li><b>Получить содержимое URL</b>: URL переменная «Текст»; «Показать больше» → метод <b>POST</b>, тело <b>JSON</b> → «Добавить поле» → «Число»: <code>steps</code> = первые «Образцы здоровья» (тап по переменной → «Значение»), <code>active_kcal</code> = вторые → «Значение».</li>
       </ol></details>`;
     const android = `<ol class="hc-steps">
         <li class="now"><div><b>Health Connect</b><p class="sub small">Шагомер (Google Fit, Samsung Health, Mi Fitness, Zepp…) должен писать данные в Health Connect.</p></div></li>
-        <li><div><b>Приложение HC Webhook</b><p class="sub small">GitHub: mcnaveen/health-connect-webhook. Доступ к «Шагам» и «Активным калориям», Webhook URL — ваш адрес ниже, интервал 1–3 часа.</p></div></li>
+        <li><div><b>Приложение HC Webhook</b><p class="sub small">GitHub: mcnaveen/health-connect-webhook. Доступ к «Шагам» и «Активным калориям», Webhook URL: ваш адрес ниже, интервал 1-3 часа.</p></div></li>
       </ol>`;
     g.innerHTML = `${isAndroid ? android : ios}
       <details class="hg"><summary>${isAndroid ? 'Для iPhone' : 'Для Android'}</summary>${isAndroid ? ios.replace(/id="hc(Add|Run|Auto)"/g, 'data-x="$1"') : android}</details>
-      <p class="field-label">Ваш личный адрес — никому не показывайте</p>
+      <p class="field-label">Ваш личный адрес: никому не показывайте</p>
       <div class="copy-row"><code id="hgUrl">${esc(url)}</code><button class="btn btn-ghost btn-sm" id="hgCopy">Копировать</button></div>
-      <p class="sub small">За день учитывается большее: активные калории из «Здоровья» или ваши тренировки и шаги — тренировка с часов не посчитается дважды.</p>
-      ${healthLast ? `<p class="sub small hc-last">Последняя отправка: ${new Date(healthLast.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} — ${healthLast.ok ? 'принята ✓' : `<b>не распознана</b>: <code>${esc((healthLast.raw || 'пусто').slice(0, 120))}</code>`}</p>` : '<p class="sub small hc-last">Команда ещё ни разу не присылала данные.</p>'}
+      <p class="sub small">За день учитывается большее: активные калории из «Здоровья» или ваши тренировки и шаги, тренировка с часов не посчитается дважды.</p>
+      ${healthLast ? `<p class="sub small hc-last">Последняя отправка: ${new Date(healthLast.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: ${healthLast.ok ? 'принята ✓' : `<b>не распознана</b>: <code>${esc((healthLast.raw || 'пусто').slice(0, 120))}</code>`}</p>` : '<p class="sub small hc-last">Команда ещё ни разу не присылала данные.</p>'}
       <div class="row-btns"><button class="btn btn-ghost btn-sm" id="hgPull">Проверить данные</button><button class="btn btn-ghost btn-sm" id="hgRotate">Сменить адрес</button></div>`;
     HF.openDialog($('#healthSheet'));
     const copy = async () => { try { await navigator.clipboard.writeText(url); return true; } catch { getSelection().selectAllChildren($('#hgUrl')); return false; } };
@@ -367,7 +367,7 @@
     $('#hcRun')?.addEventListener('click', () => { lsSet('hf.hcAdded', '1'); runShortcut(); });
     $('#hcAuto')?.addEventListener('click', () => { lsSet('hf.hcAuto', '1'); HF.closeDialog($('#healthSheet')); openHealth(); });
     $('#hgPull').onclick = () => afterSync(false);
-    $('#hgRotate').onclick = async () => { try { me.healthToken = (await api('/api/me/health-token', { method: 'POST' })).healthToken; lsSet('hf.hcAdded', '0'); lsSet('hf.hcOk', '0'); HF.closeDialog($('#healthSheet')); openHealth(); HF.toast('Адрес сменён — добавьте команду заново'); } catch (e) { HF.toast(e.message); } };
+    $('#hgRotate').onclick = async () => { try { me.healthToken = (await api('/api/me/health-token', { method: 'POST' })).healthToken; lsSet('hf.hcAdded', '0'); lsSet('hf.hcOk', '0'); HF.closeDialog($('#healthSheet')); openHealth(); HF.toast('Адрес сменён. Добавьте команду заново'); } catch (e) { HF.toast(e.message); } };
   }
   // вернулись из «Команд» (вкладка снова видна) — подтягиваем свежие данные
   document.addEventListener('visibilitychange', () => {
@@ -405,7 +405,7 @@
   function renderInbox() {
     const row = $('#friendRow');
     row.innerHTML = `<button class="friend friend-invite" id="friendInvite"><span class="avatar friend-ava"><svg aria-hidden="true"><use href="#i-user-plus"/></svg></span><span>Позвать</span></button>`
-      + (friends.length ? '' : `<p class="sub friend-empty">Отправьте ссылку — кто откроет, сразу окажется у вас в друзьях. Или найдите по логину выше.</p>`);
+      + (friends.length ? '' : `<p class="sub friend-empty">Отправьте ссылку: кто откроет, сразу окажется у вас в друзьях. Или найдите по логину выше.</p>`);
     $('#friendInvite').onclick = () => window.HFShare?.openInvite();
     for (const u of friends) {
       const b = document.createElement('button'); b.className = 'friend';
@@ -428,7 +428,7 @@
       rq.appendChild(d);
     }
     const list = $('#chatList'); list.innerHTML = '';
-    if (!chats.length) list.innerHTML = `<li class="sub chat-empty">Пока нет сообщений. Позовите друга по ссылке кнопкой «Позвать» выше — или найдите по логину. Еду можно отправить другу прямо из дневника.</li>`;
+    if (!chats.length) list.innerHTML = `<li class="sub chat-empty">Пока нет сообщений. Позовите друга по ссылке кнопкой «Позвать» выше или найдите по логину. Еду можно отправить другу прямо из дневника.</li>`;
     for (const c of chats) {
       const li = document.createElement('li'), b = document.createElement('button'); b.className = 'chat-row' + (c.unread ? ' unread' : '') + (c.peer.bot ? ' is-bot' : '');
       b.innerHTML = `${avaHTML(c.peer)}<span class="cr-main"><b>${esc(c.peer.name)} ${flameBadge(c.peer.flame)}</b><small>${c.last.from === me.id ? 'Вы: ' : ''}${esc(preview(c.last))}</small></span>
@@ -490,18 +490,18 @@
       $('#msgs .chat-hello')?.remove();
       for (const m of r.messages) { appendMsg(m); lastId = Math.max(lastId, m.id); }
       // пустая переписка — подсказка, с чего начать
-      if (!lastId && !peer.bot && !$('#msgs .chat-hello')) $('#msgs').insertAdjacentHTML('beforeend', `<li class="chat-hello">Напишите ${esc(peer.name)} первым — или отправьте еду из дневника, голосовое или кружок 👋</li>`);
+      if (!lastId && !peer.bot && !$('#msgs .chat-hello')) $('#msgs').insertAdjacentHTML('beforeend', `<li class="chat-hello">Напишите ${esc(peer.name)} первым или отправьте еду из дневника, голосовое или кружок 👋</li>`);
       if (chatOffline) { chatOffline = false; renderFlame(r.peer?.flame); }
       if (r.peerRead !== peerRead) { peerRead = r.peerRead; markRead(); }
-      if (peer.bot) {} else if (!r.friends) $('#chatSub').textContent = 'Вы больше не друзья — писать нельзя'; else renderFlame(r.peer?.flame);
+      if (peer.bot) {} else if (!r.friends) $('#chatSub').textContent = 'Вы больше не друзья. Писать нельзя'; else renderFlame(r.peer?.flame);
       if (r.messages.length && (atBottom || lastId === r.messages[r.messages.length - 1].id)) sc.scrollTop = sc.scrollHeight;
-    } catch (e) { if (e.network) { chatOffline = true; $('#chatSub').textContent = 'Нет связи — сообщения появятся, когда интернет вернётся'; } }
+    } catch (e) { if (e.network) { chatOffline = true; $('#chatSub').textContent = 'Нет связи. Сообщения появятся, когда интернет вернётся'; } }
   }
   let chatOffline = false;
   function renderFlame(f) {
     const sub = $('#chatSub'), ban = $('#flameBanner');
     if (!f || f.state === 'none') {
-      sub.textContent = '@' + peer.username + (f && f.count ? ` · ${f.count} ${plural(f.count, 'день', 'дня', 'дней')} подряд — ещё ${3 - f.count} до огонька` : '');
+      sub.textContent = '@' + peer.username + (f && f.count ? ` · ${f.count} ${plural(f.count, 'день', 'дня', 'дней')} подряд, ещё ${3 - f.count} до огонька` : '');
       ban.hidden = true; return;
     }
     const days = `${f.count} ${plural(f.count, 'день', 'дня', 'дней')}`;
@@ -512,7 +512,7 @@
       ban.hidden = false;
       ban.innerHTML = f.canRestore
         ? `<p><b>Огонёк на ${days} погас.</b> Восстановить можно только один раз.</p><button class="btn btn-primary btn-sm" id="flameRestore">Восстановить</button>`
-        : `<p><b>Огонёк погас.</b> Восстановление уже использовано — начните новую серию: пишите друг другу 3 дня подряд.</p>`;
+        : `<p><b>Огонёк погас.</b> Восстановление уже использовано. Начните новую серию: пишите друг другу 3 дня подряд.</p>`;
       const b = $('#flameRestore');
       if (b) b.onclick = async () => {
         b.disabled = true;
@@ -715,7 +715,7 @@
       const facts = window.HFAdvisor?.todayFacts?.() || {};
       const r = await api('/api/advice', { method: 'POST', body: { scope: 'today', facts, ask: text, chat: true, msgId } });
       if (peer === who && r.message) { tl.remove(); appendMsg(r.message); lastId = Math.max(lastId, r.message.id); $('#chatScroll').scrollTop = $('#chatScroll').scrollHeight; try { navigator.vibrate?.(10); } catch {} }
-    } catch (e) { HF.toast(e.message || 'Фит сейчас не отвечает — попробуйте через минуту'); }
+    } catch (e) { HF.toast(e.message || 'Фит сейчас не отвечает. Попробуйте через минуту'); }
     tl.remove(); fitWaiting = false; if (peer === who) $('#chatSub').textContent = FIT_SUB;
   }
   // голос Фита: системный синтез речи телефона, по-русски
@@ -736,7 +736,7 @@
     const d = dict = { who: peer, skip: false };
     HF.dictate($('#msgInput'), { onState: on => {
       sendBtn.classList.toggle('dictating', on); $('#composer').classList.toggle('dictating', on);
-      $('#msgInput').placeholder = on ? 'Говорите — я слушаю…' : FIT_PH;
+      $('#msgInput').placeholder = on ? 'Говорите, я слушаю…' : FIT_PH;
       if (on) return;
       if (dict === d) dict = null;
       updateSendBtn();
@@ -822,7 +822,7 @@
         : { audio: true, video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 480 } } });
     } catch {
       if (R === r) { R = null; setRecUI(false); }
-      HF.toast(r.mode === 'voice' ? 'Нет доступа к микрофону — разрешите его и удерживайте кнопку ещё раз' : 'Нет доступа к камере — разрешите её и удерживайте кнопку ещё раз');
+      HF.toast(r.mode === 'voice' ? 'Нет доступа к микрофону. Разрешите его и удерживайте кнопку ещё раз' : 'Нет доступа к камере. Разрешите её и удерживайте кнопку ещё раз');
       return;
     }
     if (R !== r) { r.stream.getTracks().forEach(t => t.stop()); return; }   // отпустили раньше, чем включилась камера
@@ -880,7 +880,7 @@
     const item = (id, ico, title, sub, danger) => `<button class="am-item${danger ? ' danger' : ''}" data-act="${id}"><span class="am-ico"><svg><use href="#${ico}"/></svg></span><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
     $('#cmList').innerHTML = [
       item('profile', 'i-user', 'Открыть профиль', ''),
-      item('tomato', 'i-bell', '🍅 Кинуть помидор', 'Напомнить записать еду — раз в день'),
+      item('tomato', 'i-bell', '🍅 Кинуть помидор', 'Напомнить записать еду, раз в день'),
       info.iCoach ? item('diary', 'i-cal', 'Дневник подопечного', 'Еда с фото, вода, активность, вес') : '',
       info.myCoach ? item('uncoach', 'i-x', 'Убрать из тренеров', 'Дневник снова станет закрытым', true)
         : info.state === 'friends' ? item('coach', 'i-spark', 'Назначить тренером', COACH_WHAT) : '',
@@ -892,7 +892,7 @@
       try {
         await api(`/api/coach/${u0.id}`, { method: a === 'coach' ? 'POST' : 'DELETE' });
         HF.closeDialog($('#chatMenu'));
-        HF.toast(a === 'coach' ? `${u0.name} теперь ваш тренер — дневник открыт` : `${u0.name} больше не видит ваш дневник`);
+        HF.toast(a === 'coach' ? `${u0.name} теперь ваш тренер, дневник открыт` : `${u0.name} больше не видит ваш дневник`);
         renderAccountCard();
       } catch (e) { HF.toast(e.message); }
     });
@@ -1022,10 +1022,10 @@
     try { const sub = await (await swReady()).pushManager.getSubscription(); return sub ? 'on' : 'off'; } catch { return 'off'; }
   }
   async function enablePush() {
-    if (mock) { HF.toast('В превью уведомления не работают — только на сервере'); return; }
+    if (mock) { HF.toast('В превью уведомления не работают, только на сервере'); return; }
     if (!pushSupported) { openPushSheet(await pushStatus()); return false; }
     const perm = await Notification.requestPermission();   // первым же действием — иначе iOS не покажет запрос
-    if (perm !== 'granted') { if (perm === 'denied') openPushSheet('denied'); else HF.toast('Уведомления не включены — можно включить в «Профиль → Параметры»'); renderPushUI(); return false; }
+    if (perm !== 'granted') { if (perm === 'denied') openPushSheet('denied'); else HF.toast('Уведомления не включены. Можно включить в «Профиль → Параметры»'); renderPushUI(); return false; }
     let ok = false;
     try {
       const reg = await swReady(), { key } = await api('/api/push/key');
@@ -1063,29 +1063,29 @@
   // Одно окно на все случаи: объясняет зачем, и главная кнопка делает ровно то, что нужно на этом телефоне
   function openPushSheet(kind, reason) {
     const li = (ico, t) => `<li><span class="pa-ico"><svg aria-hidden="true"><use href="#${ico}"/></svg></span><span>${t}</span></li>`;
-    const why = `<ul class="pa-why">${li('i-chat', 'Сообщения, голосовые и кружки от друзей')}${li('i-user', 'Заявки в друзья и комментарии к еде')}${li('i-spark', 'Вечером — итоги дня от помощника')}</ul>`;
+    const why = `<ul class="pa-why">${li('i-chat', 'Сообщения, голосовые и кружки от друзей')}${li('i-user', 'Заявки в друзья и комментарии к еде')}${li('i-spark', 'Вечером: итоги дня от помощника')}</ul>`;
     const head = (t, sub) => `<div class="pa-bell" aria-hidden="true"><svg><use href="#i-bell"/></svg></div><h2 class="h2 pa-title" id="pushHelpTitle">${t}</h2>${sub ? `<p class="sub pa-sub">${sub}</p>` : ''}`;
-    const title = reason === 'friend' ? 'Друг добавлен — не пропустите его сообщения' : reason === 'message' ? 'Узнайте, когда вам ответят' : 'Включите уведомления';
+    const title = reason === 'friend' ? 'Друг добавлен. Не пропустите его сообщения' : reason === 'message' ? 'Узнайте, когда вам ответят' : 'Включите уведомления';
     let body = '', main = null, mainText = '';
     if (kind === 'off') {
       body = head(title, 'Без уведомлений вы узнаете о сообщениях, только когда откроете приложение.') + why;
       mainText = 'Включить уведомления'; main = async () => { if (await enablePush()) HF.closeDialog($('#pushSheet')); };
     } else if (kind === 'ios-install') {
-      body = head('На iPhone уведомления — только с экрана «Домой»', 'Так устроен iOS: сайту в Safari Apple не разрешает присылать уведомления. Добавьте Healthy Fit на экран «Домой» — это 10 секунд.')
-        + `<ol class="steps"><li>Добавьте приложение на экран «Домой» — покажем как.</li><li>Откройте Healthy Fit <b>с иконки</b> и войдите тем же логином — дневник подтянется.</li><li>Там мы сами предложим включить уведомления — нажмите «Разрешить».</li></ol>`;
+      body = head('На iPhone уведомления только с экрана «Домой»', 'Так устроен iOS: сайту в Safari Apple не разрешает присылать уведомления. Добавьте Healthy Fit на экран «Домой», это 10 секунд.')
+        + `<ol class="steps"><li>Добавьте приложение на экран «Домой». Покажем как.</li><li>Откройте Healthy Fit <b>с иконки</b> и войдите тем же логином, и дневник подтянется.</li><li>Там мы сами предложим включить уведомления, нажмите «Разрешить».</li></ol>`;
       mainText = 'Как добавить на экран «Домой»'; main = () => { HF.closeDialog($('#pushSheet')); openInstall(); };
     } else if (kind === 'inapp') {
-      body = head('Откройте в обычном браузере', 'Вы открыли ссылку внутри мессенджера — там уведомления не работают.')
+      body = head('Откройте в обычном браузере', 'Вы открыли ссылку внутри мессенджера, там уведомления не работают.')
         + `<ol class="steps">${isIOS ? '<li>Нажмите <b>«•••»</b> или значок компаса и выберите <b>«Открыть в Safari»</b>.</li><li>В Safari добавьте Healthy Fit на экран «Домой» и включите уведомления.</li>' : '<li>Нажмите <b>«⋮»</b> справа вверху и выберите <b>«Открыть в браузере»</b> (Chrome).</li><li>Войдите и нажмите «Включить уведомления».</li>'}</ol>`;
-      mainText = 'Скопировать ссылку'; main = async () => { try { await navigator.clipboard.writeText(location.origin); HF.toast('Ссылка скопирована — вставьте её в Safari или Chrome'); } catch { HF.toast(location.origin); } };
+      mainText = 'Скопировать ссылку'; main = async () => { try { await navigator.clipboard.writeText(location.origin); HF.toast('Ссылка скопирована. Вставьте её в Safari или Chrome'); } catch { HF.toast(location.origin); } };
     } else if (kind === 'denied') {
-      body = head('Уведомления запрещены', 'Когда-то на запрос нажали «Запретить» — теперь включить их можно только в настройках телефона.')
-        + `<ol class="steps">${isIOS ? '<li>Откройте <b>Настройки</b> iPhone → <b>Уведомления</b>.</li><li>Найдите в списке <b>Healthy Fit</b> → включите <b>«Допуск уведомлений»</b>.</li><li>Вернитесь в приложение — всё заработает само.</li>'
-          : isAndroid ? '<li>Нажмите на значок <b>замка</b> (или «⋮» → «Настройки сайта») рядом с адресом.</li><li><b>Разрешения → Уведомления → Разрешить</b>.</li><li>Если приложение установлено: Настройки телефона → Приложения → Healthy Fit → Уведомления.</li><li>Вернитесь сюда — нажмите «Проверить».</li>'
+      body = head('Уведомления запрещены', 'Когда-то на запрос нажали «Запретить», теперь включить их можно только в настройках телефона.')
+        + `<ol class="steps">${isIOS ? '<li>Откройте <b>Настройки</b> iPhone → <b>Уведомления</b>.</li><li>Найдите в списке <b>Healthy Fit</b> → включите <b>«Допуск уведомлений»</b>.</li><li>Вернитесь в приложение, и всё заработает само.</li>'
+          : isAndroid ? '<li>Нажмите на значок <b>замка</b> (или «⋮» → «Настройки сайта») рядом с адресом.</li><li><b>Разрешения → Уведомления → Разрешить</b>.</li><li>Если приложение установлено: Настройки телефона → Приложения → Healthy Fit → Уведомления.</li><li>Вернитесь сюда, нажмите «Проверить».</li>'
           : '<li>Нажмите на значок <b>замка</b> слева от адреса сайта.</li><li>Уведомления → <b>Разрешить</b>, затем обновите страницу.</li>'}</ol>`;
-      mainText = 'Проверить ещё раз'; main = async () => { const st = await pushStatus(); if (st === 'denied') HF.toast('Пока запрещены — включите в настройках телефона'); else { HF.closeDialog($('#pushSheet')); if (st === 'off') enablePush(); else renderPushUI(); } };
+      mainText = 'Проверить ещё раз'; main = async () => { const st = await pushStatus(); if (st === 'denied') HF.toast('Пока запрещены. Включите в настройках телефона'); else { HF.closeDialog($('#pushSheet')); if (st === 'off') enablePush(); else renderPushUI(); } };
     } else if (kind === 'ios-old') {
-      body = head('Нужна iOS 16.4 или новее', `Сейчас у вас iOS ${Math.floor(iosVer)}.${Math.round(iosVer % 1 * 100)} — она не умеет присылать уведомления от приложений с экрана «Домой». Обновите iPhone: Настройки → Основные → Обновление ПО.`);
+      body = head('Нужна iOS 16.4 или новее', `Сейчас у вас iOS ${Math.floor(iosVer)}.${Math.round(iosVer % 1 * 100)}, она не умеет присылать уведомления от приложений с экрана «Домой». Обновите iPhone: Настройки → Основные → Обновление ПО.`);
     } else {
       body = head('Этот браузер не умеет уведомления', 'Откройте Healthy Fit в Chrome на Android или в Safari на iPhone (с экрана «Домой»).');
     }
@@ -1191,7 +1191,7 @@
       if (!list.length) return;
       const names = [...new Set(list.map(x => x.from.name))];
       list.slice(0, 3).forEach((x, i) => setTimeout(() => splat(x.from.name), i * 550));
-      setTimeout(() => HF.toast(`🍅 ${names.slice(0, 2).join(' и ')}${names.length > 2 ? ` и ещё ${names.length - 2}` : ''} ${list.length > 1 ? 'кидают' : 'кинул(а)'} в вас помидор — пора записать еду!`, 'Записать', () => HF.showTab('today'), 6000), 900);
+      setTimeout(() => HF.toast(`🍅 ${names.slice(0, 2).join(' и ')}${names.length > 2 ? ` и ещё ${names.length - 2}` : ''} ${list.length > 1 ? 'кидают' : 'кинул(а)'} в вас помидор, пора записать еду!`, 'Записать', () => HF.showTab('today'), 6000), 900);
     } catch {} finally { tomatoBusy = false; }
   }
   function splat(from = '') {
@@ -1218,7 +1218,7 @@
     const k = el.dataset.pref, v = el.checked;
     try { prefs = await api('/api/prefs', { method: 'PUT', body: { [k]: v } }); }
     catch (e) { el.checked = !v; HF.toast(e.message); return; }
-    if (v && (k === 'meals' || k === 'water') && await pushStatus() !== 'on') HF.toast('Чтобы напоминания приходили, подключите уведомления выше');
+    if (v && (k === 'meals' || k === 'water' || k === 'weigh') && await pushStatus() !== 'on') HF.toast('Чтобы напоминания приходили, подключите уведомления выше');
   }));
 
   async function renderPushUI() {
@@ -1235,7 +1235,7 @@
       $('#pushOn')?.addEventListener('click', () => st === 'off' ? enablePush() : openPushSheet(st));
       $('#pushTest')?.addEventListener('click', async () => {
         try { await syncPush(true); const r = await api('/api/push/test', { method: 'POST' });
-          HF.toast(r.devices ? `Отправили тестовое уведомление на ${r.devices} ${plural(r.devices, 'устройство', 'устройства', 'устройств')} — придёт через пару секунд` : 'Это устройство не подписано — нажмите «Подключить»'); }
+          HF.toast(r.devices ? `Отправили тестовое уведомление на ${r.devices} ${plural(r.devices, 'устройство', 'устройства', 'устройств')}, придёт через пару секунд` : 'Это устройство не подписано. Нажмите «Подключить»'); }
         catch (e) { HF.toast(e.message); } });
     }
     const ban = $('#pushBanner');
@@ -1244,7 +1244,7 @@
       const snoozed = Date.now() - +(lsGet('hf.pushBanAt') || 0) < 7 * 864e5;
       ban.hidden = !me || st === 'on' || st === 'unsupported' || snoozed;
       if (!ban.hidden) {
-        const t = { off: ['Уведомления выключены', 'Не узнаете о новых сообщениях'], denied: ['Уведомления запрещены', 'Покажем, как разрешить'], 'ios-install': ['Уведомления — с экрана «Домой»', 'На iPhone иначе не приходят'], inapp: ['Откройте в Safari или Chrome', 'Здесь уведомлений нет'], 'ios-old': ['Нужна iOS 16.4+', 'Для уведомлений'] }[st] || ['Уведомления', ''];
+        const t = { off: ['Уведомления выключены', 'Не узнаете о новых сообщениях'], denied: ['Уведомления запрещены', 'Покажем, как разрешить'], 'ios-install': ['Уведомления с экрана «Домой»', 'На iPhone иначе не приходят'], inapp: ['Откройте в Safari или Chrome', 'Здесь уведомлений нет'], 'ios-old': ['Нужна iOS 16.4+', 'Для уведомлений'] }[st] || ['Уведомления', ''];
         ban.innerHTML = `<svg aria-hidden="true"><use href="#i-bell"/></svg><div><b>${t[0]}</b><small>${t[1]}</small></div>
           <button class="btn btn-primary btn-sm" id="pushBanOn">${st === 'off' ? 'Включить' : 'Как'}</button><button class="icon-btn" id="pushBanX" aria-label="Скрыть на неделю"><svg><use href="#i-x"/></svg></button>`;
         $('#pushBanOn').onclick = () => st === 'off' ? enablePush() : openPushSheet(st);
@@ -1257,7 +1257,7 @@
   async function route(href) {
     if (!me) return;
     const u = new URL(href || location.href, location.origin), p = u.searchParams;
-    if (![...p.keys()].some(k => ['chat', 'user', 'post', 'tab', 'health', 'voice', 'fit'].includes(k))) return;
+    if (![...p.keys()].some(k => ['chat', 'user', 'post', 'tab', 'health', 'voice', 'fit', 'weigh'].includes(k))) return;
     try { history.replaceState(null, '', '/'); } catch {}
     try {
       if (p.get('health') === 'sync') { const ran = +(lsGet('hf.hcRun') || 0) || Date.now() - 120e3; lsSet('hf.hcRun', '0'); setTimeout(() => afterSync(false, ran), 800); }
@@ -1265,6 +1265,7 @@
       if (p.get('tab')) HF.showTab(p.get('tab'));
       // напоминание Фита «наговорите голосом» — сразу открываем запись еды голосом
       if (p.get('voice')) { HF.showTab('today'); HF.closeOverlays?.(); setTimeout(() => HF.openVoice?.('', true), 350); }
+      if (p.get('weigh')) { HF.showTab('today'); HF.closeOverlays?.(); setTimeout(() => HF.openWeigh(), 350); }
       const fit = p.get('fit') && (chats.find(c => c.peer.bot)?.peer || fitUser);
       if (fit) { HF.showTab('chats'); if (!(peer?.bot && !chatEl.hidden)) { if (!chatEl.hidden) closeChat(); openChat(fit); } }
       if (p.get('chat')) {
@@ -1289,14 +1290,14 @@
     $('#installSteps').innerHTML = ios
       ? (chromeIOS
         ? step('i-ios-share', 'Нажмите <b>«Поделиться»</b> в адресной строке, справа вверху')
-        : step('i-dots-h', 'Нажмите <b>«•••»</b> в адресной строке Safari, справа внизу. Если её нет — сразу кнопку <b>«Поделиться»</b>')
+        : step('i-dots-h', 'Нажмите <b>«•••»</b> в адресной строке Safari, справа внизу. Если её нет, сразу кнопку <b>«Поделиться»</b>')
           + step('i-ios-share', 'Выберите <b>«Поделиться»</b>'))
         + step('i-add-square', 'Пролистайте вниз и нажмите <b>«На экран „Домой“»</b>')
-        + step('i-check', 'Нажмите <b>«Добавить»</b> — иконка появится рядом с другими приложениями')
+        + step('i-check', 'Нажмите <b>«Добавить»</b>, иконка появится рядом с другими приложениями')
       : installEvt ? step('i-check', 'Нажмите <b>«Установить»</b> ниже и подтвердите')
-      : step('i-dots-v', 'Откройте меню браузера — три точки справа вверху')
+      : step('i-dots-v', 'Откройте меню браузера: три точки справа вверху')
         + step('i-add-square', 'Выберите <b>«Установить приложение»</b> или <b>«Добавить на главный экран»</b>');
-    $('#installNote').textContent = ios ? 'В приложении с экрана «Домой» войдите тем же логином — дневник подтянется из облака.' : '';
+    $('#installNote').textContent = ios ? 'В приложении с экрана «Домой» войдите тем же логином, и дневник подтянется из облака.' : '';
     const main = $('#installMain'); main.textContent = !ios && installEvt ? 'Установить' : 'Понятно';
     main.onclick = async () => {
       if (!ios && installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') lsSet('hf.installed', '1'); }
@@ -1318,6 +1319,7 @@
   /* ================= hooks ================= */
   $('#chatAva').onclick = $('#chatName').onclick = () => { if (peer && !peer.bot) window.HFPosts?.openUser(peer.id); };
   window.HFSocial = {
+    pushProfile: () => schedulePush(),
     onTab(name) { tab = name; if (name === 'chats') { renderAuth(); if (me) { renderInbox(); refreshSocial(); loadClients(); } } if (name === 'profile') { renderAccountCard(); renderHealthCard(); renderPushUI(); loadPrefs(); } if (name === 'activity') renderHealthCard(); },
     onSave, shareMeal, sharePost, checkName, api, avaHTML, esc, flameBadge, openChat, plural, refreshSocial, throwTomato, splat, route,
     get friends() { return friends; },

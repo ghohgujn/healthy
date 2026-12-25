@@ -49,7 +49,7 @@
           ${pst ? `<figure class="onb-post"><img src="${esc(pst.card)}" alt="${esc(pst.title)}"></figure>` : ''}
           <div class="onb-from">${avaS}<span><b>${esc(u.name)}</b><small>@${esc(u.username)}${u.stats?.streak > 1 ? ` · ${u.stats.streak} ${S().plural(u.stats.streak, 'день', 'дня', 'дней')} подряд` : ''}</small></span></div>
           <h1 class="onb-h" id="onbTitle">${pst ? `${esc(first)} делится едой в Healthy Fit` : `${esc(first)} зовёт вас в Healthy Fit`}</h1>
-          <p class="onb-p">Создайте аккаунт — и вы сразу друзья: видите еду друг друга, переписываетесь и держите серию вместе. КБЖУ по фото — за пару секунд.</p>
+          <p class="onb-p">Создайте аккаунт, и вы сразу друзья: видите еду друг друга, переписываетесь и держите серию вместе. КБЖУ по фото за пару секунд.</p>
           <div class="onb-actions">
             <button class="btn btn-primary" data-go="reg">Создать аккаунт и добавиться</button>
             <button class="btn btn-ghost" data-go="login">У меня уже есть аккаунт</button>
@@ -59,7 +59,7 @@
       }
       body.innerHTML = `<div class="onb-hero">
         <div class="onb-logo" aria-hidden="true"><span></span></div>
-        <h1 class="onb-h" id="onbTitle">Сфоткал — и знаешь, сколько съел</h1>
+        <h1 class="onb-h" id="onbTitle">Сфоткал, и знаешь, сколько съел</h1>
         <p class="onb-p">Граммы и КБЖУ по фото за пару секунд, вода, тренировки и друзья, с которыми держать серию.</p>
         <div class="onb-actions">
           <button class="btn btn-primary" data-go="reg">Создать аккаунт</button>
@@ -72,7 +72,7 @@
     if (name === 'account') {
       next.textContent = mode === 'reg' ? 'Создать аккаунт' : 'Войти';
       body.innerHTML = `<h1 class="onb-h" id="onbTitle">${mode === 'reg' ? 'Как вас зовут?' : 'С возвращением'}</h1>
-        <p class="onb-p">${mode === 'reg' ? 'Короткое имя — ваш @логин. По нему вас найдут друзья.' : 'Войдите — дневник подтянется из облака.'}</p>
+        <p class="onb-p">${mode === 'reg' ? 'Короткое имя: ваш @логин. По нему вас найдут друзья.' : 'Войдите, и дневник подтянется из облака.'}</p>
         <form class="onb-form" id="onbForm" novalidate>
           ${mode === 'reg' ? `<label class="field"><span class="field-label">Имя</span><input class="input input-lg" name="name" maxlength="30" autocomplete="given-name" value="${esc(acc.name)}" placeholder="Илья"></label>` : ''}
           <label class="field"><span class="field-label">${mode === 'reg' ? 'Короткое имя' : 'Логин'}</span>
@@ -115,7 +115,7 @@
     if (name === 'body') {
       next.textContent = 'Далее';
       const p = P();
-      body.innerHTML = `<h1 class="onb-h" id="onbTitle">Немного о вас</h1><p class="onb-p">Нужно для формулы Миффлина — Сан Жеора. Данные остаются у вас.</p>
+      body.innerHTML = `<h1 class="onb-h" id="onbTitle">Немного о вас</h1><p class="onb-p">Нужно для формулы Миффлина-Сан Жеора. Данные остаются у вас.</p>
         <div class="seg" role="radiogroup" aria-label="Пол"><button data-osex="m" aria-checked="${p.sex === 'm'}">Мужчина</button><button data-osex="f" aria-checked="${p.sex === 'f'}">Женщина</button></div>
         <div class="onb-grid">
           ${field('age', 'Возраст', 'лет', p.age, 14, 99, 1)}
@@ -150,13 +150,13 @@
           <div class="plan-meta">
             <div><b>${window.HFfmtKg(t.weeklyKg)} кг</b><span>в неделю</span></div>
             <div><b>${(t.water / 1000).toFixed(1).replace('.', ',')} л</b><span>воды в день</span></div>
-            ${t.weeks ? `<div><b>${t.weeksRange[0]}–${t.weeksRange[1]} нед.</b><span>до ${P().target} кг</span></div>` : ''}
+            ${t.weeks ? `<div><b>${t.weeksRange[0]}-${t.weeksRange[1]} нед.</b><span>до ${P().target} кг</span></div>` : ''}
             <div><b>${t.bmi}</b><span>ИМТ</span></div>
           </div>
           ${window.HFPlanNotes(t, P())}
           ${t.safety.reasons.length ? `<p class="plan-warn">Дефицит не рекомендуется: ${t.safety.reasons.join(', ')}. Поставили поддержание.</p>` : ''}
         </div>
-        <p class="onb-p small">Через 2–3 недели сверим с трендом веса и подстроим норму.</p>`;
+        <p class="onb-p small">Через 2-3 недели сверим с трендом веса и подстроим норму.</p>`;
       return;
     }
   }
@@ -176,10 +176,10 @@
       const data = { name: g('name'), username: g('username'), password: f.elements.namedItem('password').value };
       if (mode === 'reg') {
         if (!data.name) { err.textContent = 'Укажите имя'; return; }
-        if (!/^[a-z0-9_.]{3,20}$/i.test(data.username)) { err.textContent = 'Короткое имя: 3–20 символов, латиница, цифры, точка или _'; return; }
-        if (nameOk === false) { err.textContent = `@${data.username} уже занято — выберите другое`; return; }
+        if (!/^[a-z0-9_.]{3,20}$/i.test(data.username)) { err.textContent = 'Короткое имя: 3-20 символов, латиница, цифры, точка или _'; return; }
+        if (nameOk === false) { err.textContent = `@${data.username} уже занято. Выберите другое`; return; }
       }
-      if (data.password.length < 6) { err.textContent = 'Пароль — минимум 6 символов'; return; }
+      if (data.password.length < 6) { err.textContent = 'Пароль: минимум 6 символов'; return; }
       btn.disabled = true; btn.textContent = mode === 'reg' ? 'Создаю…' : 'Вхожу…';
       try {
         if (mode === 'reg') { P().name = data.name; HF.save(); }
@@ -234,7 +234,7 @@
     S()?.api('/api/admin/stats').then(r => {
       const sec = ms => (ms / 1000).toFixed(1).replace('.', ',') + ' с';
       $('#devAi').innerHTML = !r.runs ? 'Пока не было распознаваний после перезапуска сервера.' :
-        `Обычно <b>${sec(r.p50)}</b>, медленные — <b>${sec(r.p95)}</b> (последние ${Math.min(50, r.runs)}). Фото ≈ ${r.kb} КБ, загрузка ${r.upload} мс.<br>
+        `Обычно <b>${sec(r.p50)}</b>, медленные <b>${sec(r.p95)}</b> (последние ${Math.min(50, r.runs)}). Фото ≈ ${r.kb} КБ, загрузка ${r.upload} мс.<br>
         Токены: ответ ≈ ${r.out}, из них «размышления» ≈ ${r.reasoning} · уровень размышлений: <b>${esc(r.effort)}</b> · лимит ${r.maxTokens}.<br>
         Сегодня распознаваний: ${r.today} · ошибок: ${r.fails} · выручила запасная модель: ${r.fallbacks || 0} · пользователей: ${r.users}`
         + ((r.errors || []).length ? `<br><b>Последние ошибки:</b><br>${r.errors.map(x => `${new Date(x.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} · ${esc(x.model.split('/').pop())} · ${sec(x.ms)} · ${esc(x.why || '')}`).join('<br>')}` : '');
@@ -255,7 +255,7 @@
     const list = $('#auList');
     try {
       const r = await S().api(`/api/admin/users?q=${encodeURIComponent(term)}`);
-      $('#auStats').innerHTML = [['Всего', r.total], ['Сегодня', r.active1], ['За неделю', r.active7], ['С уведомл.', r.pushOn ?? '—']]
+      $('#auStats').innerHTML = [['Всего', r.total], ['Сегодня', r.active1], ['За неделю', r.active7], ['С уведомл.', r.pushOn ?? 'нет']]
         .map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
       list.innerHTML = r.users.length ? r.users.map(u => `<li><button class="au-row" data-uid="${u.id}">${S().avaHTML(u)}
         <span class="au-main"><b>${esc(u.name)}${u.admin ? '<i class="au-badge">админ</i>' : ''}</b><small>@${esc(u.username)} · с ${since(u.created)}</small></span>

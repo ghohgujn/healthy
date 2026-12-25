@@ -33,7 +33,7 @@
     const when = ago == null ? '' : ago < 2 ? 'только что' : ago < 60 ? `${ago} мин назад` : ago < 1440 ? `${Math.round(ago / 60)} ч назад` : 'давно';
     const bar = (lbl, v, goal, cls) => `<div class="sm-mac"><span class="sm-lbl"><i class="${cls}"></i>${lbl}</span>
       <span class="sm-track"><i class="${cls}" style="transform:scaleX(${Math.min(1, goal ? v / goal : 0)})"></i></span><span class="sm-val"><b>${v}</b>/${goal} г</span></div>`;
-    if (!s.meals) return `<section class="sm-card sm-empty" aria-label="Сводка за сегодня"><p><b>${first} сегодня ещё ничего не записал(а)</b></p><p class="sub small">Норма — ${s.goal} ккал${when ? ` · обновлено ${when}` : ''}</p></section>`;
+    if (!s.meals) return `<section class="sm-card sm-empty" aria-label="Сводка за сегодня"><p><b>${first} сегодня ещё ничего не записал(а)</b></p><p class="sub small">Норма: ${s.goal} ккал${when ? ` · обновлено ${when}` : ''}</p></section>`;
     return `<section class="sm-card" aria-label="Сводка ${first} за сегодня: ${s.kcal} из ${s.goal} ккал">
       <header class="sm-head"><b>Сегодня у ${first}</b><span class="sub small">${s.meals} ${plural(s.meals, 'приём', 'приёма', 'приёмов')} пищи${s.workouts ? ` · ${s.workouts} ${plural(s.workouts, 'тренировка', 'тренировки', 'тренировок')}` : ''}${when ? ` · ${when}` : ''}</span></header>
       <div class="sm-body">
@@ -50,7 +50,7 @@
   let ptab = 'posts';
   async function renderOwn() {
     const me = S().me, tabs = $('#profTabs'), si = HF.streakInfo();
-    $('#profFlame').innerHTML = HFFlame.medalRow(si.best, si.count, true);
+    $('#profFlame').innerHTML = HFMedals.shelf();
     tabs.hidden = !me; $('#profHandle').hidden = !me; $('#profStats').hidden = !me;
     if (!me) { $('#profPosts').hidden = true; $('#profParams').hidden = false; $('#profProgress').hidden = false; return; }
     $('#profHandle').textContent = '@' + me.username;
@@ -61,8 +61,8 @@
       const r = await api(`/api/users/${me.id}`);
       const u = r.user, streak = HF.streakInfo().count;
       $('#profStats').innerHTML = `<span><b>${u.postsCount}</b>${plural(u.postsCount, 'публикация', 'публикации', 'публикаций')}</span>
-        <span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><button type="button" class="st-fire" data-flame>${HFFlame.svg(streak)}<b>${streak}</b><small>${plural(streak, 'день', 'дня', 'дней')}</small></button>`;
-      if (ptab === 'posts') { $('#profPosts').innerHTML = grid(r.posts, 'Сфотографируйте еду и нажмите «Поделиться» → «В профиль». Кто увидит — все или только друзья — выбираете при публикации.'); bindGrid($('#profPosts')); }
+        <span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><button type="button" class="st-fire" data-flame>${HFFlame.flame(streak)}<b>${streak}</b><small>${plural(streak, 'день', 'дня', 'дней')}</small></button>`;
+      if (ptab === 'posts') { $('#profPosts').innerHTML = grid(r.posts, 'Сфотографируйте еду и нажмите «Поделиться» → «В профиль». Кто увидит: все или только друзья, выбираете при публикации.'); bindGrid($('#profPosts')); }
     } catch {}
   }
   $('#profTabs').querySelectorAll('[data-ptab]').forEach(b => b.onclick = () => { ptab = b.dataset.ptab; renderOwn(); });
@@ -81,16 +81,16 @@
       const act = { none: ['Добавить в друзья', 'primary'], sent: ['Заявка отправлена', 'ghost', true], incoming: ['Принять заявку', 'primary'], friends: ['Друзья ✓', 'ghost'] }[u.state];
       $('#uvBody').innerHTML = `<div class="uv-hero">
           ${avaHTML(u, 'uv-ava')}
-          <div class="uv-stats"><span><b>${u.postsCount}</b>${plural(u.postsCount, 'публикация', 'публикации', 'публикаций')}</span><span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><span class="st-fire">${HFFlame.svg(u.stats?.streak || 0)}<b>${u.stats?.streak || 0}</b><small>${plural(u.stats?.streak || 0, 'день', 'дня', 'дней')}</small></span></div>
+          <div class="uv-stats"><span><b>${u.postsCount}</b>${plural(u.postsCount, 'публикация', 'публикации', 'публикаций')}</span><span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><span class="st-fire">${HFFlame.flame(u.stats?.streak || 0)}<b>${u.stats?.streak || 0}</b><small>${plural(u.stats?.streak || 0, 'день', 'дня', 'дней')}</small></span></div>
         </div>
         <p class="uv-name">${esc(u.name)} ${S().flameBadge(u.flame)}${u.iCoach ? '<span class="role-badge">подопечный</span>' : u.myCoach ? '<span class="role-badge coach">ваш тренер</span>' : ''}</p>
         ${u.bio ? `<p class="uv-bio">${esc(u.bio)}</p>` : ''}
-        ${HFFlame.medalRow(Math.max(u.stats?.best || 0, u.stats?.streak || 0), 0, false)}
+        <div data-uname="${esc(u.name)}">${HFMedals.row(Array.isArray(u.stats?.medals) ? u.stats.medals : HFMedals.S.filter(m => m.days && m.days <= Math.max(u.stats?.best || 0, u.stats?.streak || 0)).map(m => m.id).reverse(), false)}</div>
         ${u.summary ? summaryCard(u) : ''}
         <div class="uv-actions">
           <button class="btn btn-${act[1]} btn-sm" id="uvFriend" ${act[2] ? 'disabled' : ''}>${act[0]}</button>
           ${u.state === 'friends' ? '<button class="btn btn-primary btn-sm" id="uvChat">Написать</button>' : ''}
-          ${u.id !== S().me?.id ? '<button class="btn btn-ghost btn-sm" id="uvTomato" aria-label="Кинуть помидор — напомнить записать еду">🍅 Помидор</button>' : ''}
+          ${u.id !== S().me?.id ? '<button class="btn btn-ghost btn-sm" id="uvTomato" aria-label="Кинуть помидор: напомнить записать еду">🍅 Помидор</button>' : ''}
         </div>
         ${u.iCoach || (S().me?.admin && u.id !== S().me.id) ? '<section class="cd" id="coachDiary"></section>' : ''}
         <div class="uv-grid">${r.posts.length ? grid(r.posts, '') + (!r.visible && u.postsCount > r.posts.length ? '<p class="sub small grid-note">Остальные публикации видят только друзья</p>' : '')
@@ -138,11 +138,11 @@
     const tile = (l, v, sub) => `<div class="cd-tile"><small>${l}</small><b>${v}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
     const sum = `<div class="cd-sum">
       ${tile('В норме калорий', `${inNorm}/${done.length}`, 'дней ±10%')}
-      ${tile('Среднее', `${r0(avg(r => r.tot.kcal))}`, `ккал · цель ${r0(avg(r => r.goal)) || st.goal || '—'}`)}
+      ${tile('Среднее', `${r0(avg(r => r.tot.kcal))}`, `ккал · цель ${r0(avg(r => r.goal)) || st.goal || 'нет'}`)}
       ${tile('Белок', `${r0(avg(r => r.tot.p) / (+st.p || 120) * 100)}%`, `от ${st.p || 120} г`)}
       ${tile('Вода', `${r0(rows.reduce((a, r) => a + Math.min(1.5, r.water / (+st.waterGoal || 2000)), 0) / n * 100)}%`, 'от нормы')}
       ${tile('Тренировки', `${rows.reduce((a, r) => a + r.acts, 0)}`, `за ${n} дн.`)}
-      ${tile('Вес', wLast ? `${String(wLast.kg).replace('.', ',')}` : prof.weight ? `${String(prof.weight).replace('.', ',')}` : '—', wd !== null ? `${wd > 0 ? '+' : wd < 0 ? '−' : ''}${String(Math.abs(wd)).replace('.', ',')} кг за период${prof.target ? ` · цель ${prof.target}` : ''}` : wLast ? (prof.target ? `цель ${prof.target} кг` : 'кг') : prof.weight ? 'из анкеты, взвешиваний нет' : 'не записан')}
+      ${tile('Вес', wLast ? `${String(wLast.kg).replace('.', ',')}` : prof.weight ? `${String(prof.weight).replace('.', ',')}` : 'нет', wd !== null ? `${wd > 0 ? '+' : wd < 0 ? '−' : ''}${String(Math.abs(wd)).replace('.', ',')} кг за период${prof.target ? ` · цель ${prof.target}` : ''}` : wLast ? (prof.target ? `цель ${prof.target} кг` : 'кг') : prof.weight ? 'из анкеты, взвешиваний нет' : 'не записан')}
     </div>`;
     const dayHTML = r => {
       const ok = r.meals.length && Math.abs(r.tot.kcal - r.goal) <= r.goal * 0.1, over = r.tot.kcal > r.goal * 1.1;
@@ -154,7 +154,7 @@
           <small class="cd-items">${(m.items || []).map(i => `${esc(i.name)} ${r0(i.grams)} г`).join(', ')}</small></div></li>`).join('')}</ul>` : (r.water ? `<p class="cd-macro"><span class="cd-w"><svg><use href="#i-drop"/></svg>${lit(r.water)} л</span></p>` : '')}
       </article>`;
     };
-    box.querySelector('.cd-load').outerHTML = (d.synced ? '' : '<p class="sub">Подопечный ещё не синхронизировал дневник — данные появятся, когда он откроет приложение.</p>')
+    box.querySelector('.cd-load').outerHTML = (d.synced ? '' : '<p class="sub">Подопечный ещё не синхронизировал дневник. Данные появятся, когда он откроет приложение.</p>')
       + sum + `<div class="cd-days">${rows.map(dayHTML).join('')}</div>` + (d.synced ? `<p class="sub small cd-sync">Обновлено ${new Date(d.synced).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>` : '');
     box.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => b.classList.toggle('zoom'));
   }
@@ -178,7 +178,7 @@
     const me = S().me, gate = $('#feedAuth');
     gate.hidden = !!me; $('#feedView').hidden = !me;
     if (!me) gate.innerHTML = `<div class="card auth feed-gate"><svg aria-hidden="true"><use href="#i-spark"/></svg><p class="h2">Лента еды</p>
-      <p class="sub">Смотрите, что едят другие, ставьте лайки и делитесь своими блюдами. Нужен аккаунт — это 20 секунд.</p>
+      <p class="sub">Смотрите, что едят другие, ставьте лайки и делитесь своими блюдами. Нужен аккаунт, это 20 секунд.</p>
       <button class="btn btn-primary" id="feedLogin">Войти или создать аккаунт</button></div>`, $('#feedLogin').onclick = () => HF.showTab('chats');
     return !!me;
   }
@@ -202,7 +202,7 @@
         <button class="bd-user" data-user="${x.user.id}">${avaHTML(x.user)}<span>${esc(x.user.name)}${x.me ? ' <small>(вы)</small>' : ''}</span></button>
         <span class="bd-val">${val(x)}</span></li>`).join('')
       : `<li class="bd-empty">${boardSort === 'path' ? 'Пока никто не указал вес-цель и не взвесился дважды.' : scope === 'friends' ? 'У друзей пока нет записей за этот месяц.' : 'За этот месяц пока нет записей.'}</li>`;
-    $('#boardMe').hidden = !r.me; if (r.me) $('#boardMe').textContent = `Вы — ${r.me.place}-е место · ${boardSort === 'path' ? `${r.me.pct}% пути` : `${r.me.norm} ${S().plural(r.me.norm, 'день', 'дня', 'дней')} в норме`}`;
+    $('#boardMe').hidden = !r.me; if (r.me) $('#boardMe').textContent = `Ваше место: ${r.me.place} · ${boardSort === 'path' ? `${r.me.pct}% пути` : `${r.me.norm} ${S().plural(r.me.norm, 'день', 'дня', 'дней')} в норме`}`;
     $('#boardList').querySelectorAll('[data-user]').forEach(b => b.onclick = () => openUser(+b.dataset.user));
   }
   $('#boardPrev').onclick = () => { boardMonth = monthShift(boardMonth || thisMonth(), -1); loadBoard(); };
@@ -265,7 +265,7 @@
   function renderFeed() {
     const box = $('#feedView');
     box.innerHTML = feedPosts.length ? feedPosts.map(card).join('') + (feedEnd ? '' : '<button class="btn btn-ghost feed-more" id="feedMore">Показать ещё</button>')
-      : `<div class="grid-empty"><svg><use href="#i-grid"/></svg><p>${scope === 'all' ? 'Пока никто не поделился едой. Будьте первым — сфотографируйте блюдо и нажмите «Поделиться».' : 'Здесь появятся публикации друзей. Найдите друзей во вкладке «Чаты» — поиск по логину.'}</p></div>`;
+      : `<div class="grid-empty"><svg><use href="#i-grid"/></svg><p>${scope === 'all' ? 'Пока никто не поделился едой. Будьте первым: сфотографируйте блюдо и нажмите «Поделиться».' : 'Здесь появятся публикации друзей. Найдите друзей во вкладке «Чаты»: поиск по логину.'}</p></div>`;
     bindCards(box, feedPosts);
     $('#feedMore')?.addEventListener('click', () => loadFeed(false));
   }
@@ -373,7 +373,7 @@
   function renderComments() {
     const roots = comments.filter(c => !c.parent), box = $('#comments');
     $('#cmtTitle').textContent = comments.length ? `${comments.length} ${plural(comments.length, 'комментарий', 'комментария', 'комментариев')}` : '';
-    if (!roots.length) { box.innerHTML = '<li class="sub no-comments">Комментариев пока нет — будьте первым.</li>'; return; }
+    if (!roots.length) { box.innerHTML = '<li class="sub no-comments">Комментариев пока нет, будьте первым.</li>'; return; }
     box.innerHTML = roots.map(c => {
       const reps = comments.filter(x => x.parent === c.id), open = openThreads.has(c.id) || reps.length <= 1;
       return commentHTML(c) + (reps.length ? `<li class="cmt-thread"><ul>${open ? reps.map(commentHTML).join('') : ''}</ul>
@@ -473,7 +473,7 @@
     const paint = () => {
       const has = inp.value.trim().length > 0;
       btn.innerHTML = `<svg><use href="#${has ? 'i-send' : mode === 'video' ? 'i-circle' : 'i-mic'}"/></svg>`;
-      btn.setAttribute('aria-label', has ? 'Отправить комментарий' : mode === 'video' ? 'Кружок: удерживайте, чтобы записать; тап — голосовое' : 'Голосовое: удерживайте, чтобы записать; тап — кружок');
+      btn.setAttribute('aria-label', has ? 'Отправить комментарий' : mode === 'video' ? 'Кружок: удерживайте, чтобы записать; тап: голосовое' : 'Голосовое: удерживайте, чтобы записать; тап: кружок');
     };
     inp.addEventListener('input', paint); paint();
     const ui = on => {
@@ -505,7 +505,7 @@
       r.mr.onstop = async () => {
         r.stream.getTracks().forEach(t => t.stop());
         if (!send || !post) return;
-        const dur = (Date.now() - r.t0) / 1000; if (dur < 0.8) { HF.toast('Слишком коротко — удерживайте кнопку'); return; }
+        const dur = (Date.now() - r.t0) / 1000; if (dur < 0.8) { HF.toast('Слишком коротко. Удерживайте кнопку'); return; }
         const blob = new Blob(r.chunks, { type: (r.mr.mimeType || (r.mode === 'voice' ? 'audio/webm' : 'video/webm')).split(';')[0] });
         const to = replyTo;
         try {

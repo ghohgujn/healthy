@@ -29,7 +29,7 @@
     d.setAttribute('role', 'alert');
     d.style.cssText = 'position:fixed;inset:0;z-index:999;display:grid;place-content:center;gap:12px;padding:24px;text-align:center;background:#0f1411;color:#eef3ee;font:16px/1.4 system-ui,sans-serif';
     var B = 'min-height:48px;padding:0 24px;border:0;border-radius:999px;font:inherit;font-weight:700;';
-    d.innerHTML = '<b style="font-size:20px">Приложение не запустилось</b><span>Проверьте интернет и обновите страницу. Если не помогает — сбросьте кэш: записи в дневнике не удалятся.</span>'
+    d.innerHTML = '<b style="font-size:20px">Приложение не запустилось</b><span>Проверьте интернет и обновите страницу. Если не помогает, сбросьте кэш: записи в дневнике не удалятся.</span>'
       + '<button data-a="r" style="' + B + 'background:#5fd38a;color:#06210f">Обновить</button>'
       + '<button data-a="w" style="' + B + 'background:transparent;color:inherit;border:1.5px solid #3a4a3f">Сбросить кэш</button><small style="opacity:.55;word-break:break-word"></small>';
     d.querySelector('small').textContent = errs.slice(0, 2).join(' · ');

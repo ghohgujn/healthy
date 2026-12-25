@@ -103,17 +103,17 @@
     sayBtn = btn; btn.classList.add('on'); ss.speak(u);
   }
   const sayText = r => [r.summary, r.meal ? `На ${r.meal.when || 'следующий приём'}: ${r.meal.items.map(i => `${i.name}${i.grams ? ' ' + i.grams + ' грамм' : ''}`).join(', ')}` : '', ...r.tips.map(t => `${t.title ? t.title + '. ' : ''}${t.text}`)].filter(Boolean).join('\n');
-  const QUICK = { today: ['Что съесть дальше?', 'Как добрать белок?', 'Хочу сладкое — можно?', 'Иду в кафе — что выбрать?'],
+  const QUICK = { today: ['Что съесть дальше?', 'Как добрать белок?', 'Хочу сладкое, можно?', 'Иду в кафе, что выбрать?'],
     month: ['Почему вес стоит?', 'Что мешает больше всего?', 'Как не срываться вечером?'] };
   function greeting(scope) {
     if (scope === 'month') return 'Посмотрю ваш месяц и найду, что даст больше всего результата.';
     const h = new Date().getHours(), k = HF.today(), t = totals(k), goal = db().settings.goal + HF.actKcal(k), left = r0(goal - t.kcal);
     const hi = h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер';
     const n = dayOf(k)?.meals?.length || 0;
-    if (!n) return `${hi}! Пока ничего не записано — подскажу, с чего начать день.`;
-    if (left > 150) return `${hi}! Осталось ${left} ккал — помогу распределить, чтобы закрыть день в норме.`;
-    if (left >= -150) return `${hi}! Вы почти точно в норме — отличный день`;
-    return `${hi}! Сегодня +${-left} ккал — без паники, подскажу, как сгладить.`;
+    if (!n) return `${hi}! Пока ничего не записано. Подскажу, с чего начать день.`;
+    if (left > 150) return `${hi}! Осталось ${left} ккал. Помогу распределить, чтобы закрыть день в норме.`;
+    if (left >= -150) return `${hi}! Вы почти точно в норме, отличный день`;
+    return `${hi}! Сегодня +${-left} ккал, без паники, подскажу, как сгладить.`;
   }
   const busy = { today: false, month: false };
   let lastAsk = { today: '', month: '' }, typedAt = { today: 0, month: 0 };
@@ -155,7 +155,7 @@
       // голосом: говорите — текст появляется в поле, замолчали — вопрос уходит сам
       const mic = box.querySelector('.adv-mic'), inp = f?.querySelector('input');
       if (mic) mic.onclick = () => HF.dictate?.(inp, { onState: on => { mic.classList.toggle('on', on); mic.setAttribute('aria-pressed', String(on)); f.classList.toggle('dictating', on);
-        inp.placeholder = on ? 'Говорите — я слушаю…' : (scope === 'today' ? 'Спросите своё: можно ли пиццу вечером?' : 'Спросите про свой месяц…');
+        inp.placeholder = on ? 'Говорите, я слушаю…' : (scope === 'today' ? 'Спросите своё: можно ли пиццу вечером?' : 'Спросите про свой месяц…');
         if (!on && inp.value.trim().length >= 3) load(scope, inp.value.trim()); } });
       box.querySelectorAll('[data-say]').forEach(b => { const x = getThread(scope)[+b.dataset.say] || (c && { r: c.r }); b.onclick = () => x && speak(sayText(x.r), b); });
       box.querySelector('[data-adv-chat]')?.addEventListener('click', () => S()?.route?.('/?fit=1'));
@@ -166,7 +166,7 @@
     }
     if (!fresh) {
       const empty = scope === 'month' && [...Array(30)].filter((_, i) => dayOf(keyBack(i))?.meals?.length).length < 3;
-      box.innerHTML = head + `<p class="adv-bubble">${esc(empty ? 'Запишите еду хотя бы за 3 дня — тогда разбор будет по делу. А пока можно спросить что угодно про питание.' : greeting(scope))}</p>
+      box.innerHTML = head + `<p class="adv-bubble">${esc(empty ? 'Запишите еду хотя бы за 3 дня, тогда разбор будет по делу. А пока можно спросить что угодно про питание.' : greeting(scope))}</p>
         <button class="btn btn-primary adv-btn" data-adv-go>${scope === 'today' ? 'Дай совет на сегодня' : 'Разобрать месяц'}</button>` + quick('');
       bind(); return;
     }
@@ -180,7 +180,7 @@
       ${r.meal ? `<div class="adv-meal"><p class="adv-meal-h">🍽 На ${esc(r.meal.when || 'следующий приём')}${r.meal.kcal ? ` · ≈${r.meal.kcal} ккал${r.meal.p ? `, ${r.meal.p} г белка` : ''}` : ''}</p>
         <ul>${r.meal.items.map(i => `<li><span>${esc(i.name)}</span><b>${i.grams ? i.grams + ' г' : ''}</b></li>`).join('')}</ul></div>` : ''}
       <ol class="adv-tips">${r.tips.map(t => `<li>${t.title ? `<b>${esc(t.title)}</b>` : ''}<p>${esc(t.text)}</p></li>`).join('')}</ol></details>
-      <div class="adv-after">${changed ? `<button class="btn btn-primary btn-sm adv-btn" data-adv-go>Обновить — в дневнике новые записи</button>` : ''}${quick('')}</div>`;
+      <div class="adv-after">${changed ? `<button class="btn btn-primary btn-sm adv-btn" data-adv-go>Обновить: в дневнике новые записи</button>` : ''}${quick('')}</div>`;
     bind();
     if (typedAt[scope] === r.at) { typedAt[scope] = 0; typeIn(box); }
   }

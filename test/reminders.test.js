@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { usualMealTimes, dueReminder, DEFAULT_TIMES, cleanPrefs } from '../server/reminders.js';
+import { usualMealTimes, dueReminder, DEFAULT_TIMES, cleanPrefs, plainDash } from '../server/reminders.js';
 
 const TZ = 'Europe/Moscow';
 const at = (date, hh, mm) => Date.parse(`${date}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00+03:00`);
@@ -59,4 +59,22 @@ test('вечером почти пустой день — «наговорите
   assert.equal(dueReminder({ ...w, day: { meals: [...one.meals, { time: at('2026-12-16', 14, 0) }] }, sent: k => k !== 'evening' }), null);
   // ужин обычно в 20:00 → напоминание в 20:45, «день пустой» в 21:20 было бы через 35 минут — не шлём
   assert.equal(dueReminder({ ...w, usual: [540, 810, 1200], day: one, sent: k => k !== 'evening' }), null);
+});
+
+test('вес: раз в неделю утром, не каждый день и только если давно не записан', () => {
+  const now = at('2026-12-16', 8, 25), w = { ...base, minute: 505, now, day: {}, today: '2026-12-16', sent: () => false }, last = d => ({ weights: [{ date: '2026-11-01', kg: 80 }, { date: d, kg: 79 }] });
+  assert.equal(dueReminder({ ...w, ...last('2026-12-09') }).kind, 'weigh');                 // прошло 7 дней
+  assert.equal(dueReminder({ ...w, ...last('2026-12-02') }).url, '/?weigh=1');              // 14 дней: повтор через неделю
+  assert.equal(dueReminder({ ...w, ...last('2026-12-08') }), null);                         // 8 дней: вчера уже писали
+  assert.equal(dueReminder({ ...w, ...last('2026-12-14') }), null);
+  assert.equal(dueReminder({ ...w, weights: [] }), null);
+  assert.equal(dueReminder({ ...w, ...last('2026-12-09'), sent: k => k === 'weigh' }), null);
+  assert.equal(dueReminder({ ...w, ...last('2026-12-09'), prefs: { ...prefs, weigh: false } }), null);
+  assert.equal(dueReminder({ ...w, ...last('2026-12-09'), minute: 700 }), null);
+});
+
+test('ответы нейросети без длинных тире', () => {
+  assert.equal(plainDash('1–2 ложки'), '1-2 ложки'); assert.equal(plainDash('100 — 150 г'), '100-150 г');
+  assert.equal(plainDash('Белка мало — добавьте творог'), 'Белка мало, добавьте творог');
+  assert.equal(plainDash('Готово. — Ужин'), 'Готово. Ужин'); assert.equal(plainDash('— Суп'), 'Суп'); assert.equal(plainDash(null), ''); assert.equal(plainDash('7-up и кола'), '7-up и кола');
 });

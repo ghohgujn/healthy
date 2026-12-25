@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { loadVapid, sendPush } from './push.js';
-import { localMinute, usualMealTimes, dueReminder, cleanPrefs } from './reminders.js';
+import { localMinute, usualMealTimes, dueReminder, cleanPrefs, plainDash } from './reminders.js';
 import { createRequire } from 'node:module';
 import { gzip, brotliCompress, constants as ZC } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -295,7 +295,7 @@ function notify(userId, data, skipIfChat) {
     }).catch(e => { console.error('push', e.code || e.message); if (/ECDH|KEY|INVALID/i.test(String(e.code || e.message))) q('DELETE FROM push_subs WHERE endpoint = ?').run(sub.endpoint); });
   }
 }
-const msgText = (kind, body, meta) => kind === 'text' ? body.slice(0, 120) : kind === 'post' ? `📌 Публикация: ${meta?.title || 'блюдо'}${body ? ` — ${body.slice(0, 80)}` : ''}` : kind === 'meal' ? `🍽 ${meta?.title || 'Блюдо'}${meta?.kcal ? ` · ${Math.round(meta.kcal)} ккал` : ''}`
+const msgText = (kind, body, meta) => kind === 'text' ? body.slice(0, 120) : kind === 'post' ? `📌 Публикация: ${meta?.title || 'блюдо'}${body ? `: ${body.slice(0, 80)}` : ''}` : kind === 'meal' ? `🍽 ${meta?.title || 'Блюдо'}${meta?.kcal ? ` · ${Math.round(meta.kcal)} ккал` : ''}`
   : kind === 'voice' ? '🎤 Голосовое сообщение' : kind === 'video' ? '📹 Видеосообщение' : '📷 Фото';
 
 /* ---------------- сводка дня для друзей ----------------
@@ -498,8 +498,8 @@ function clean(j) {
     const fatRaw = String(fatNum === undefined ? i.fat || '' : '').toLowerCase().trim();
     const roleRaw = String(i.role || '').toLowerCase().trim();
     const it = {
-      dish: String(i.dish || '').replace(/\s+/g, ' ').trim().slice(0, 40),
-      name: String(i.name_ru || i.name || i.name_en || 'Блюдо').trim().slice(0, 60),
+      dish: plainDash(i.dish).replace(/\s+/g, ' ').trim().slice(0, 40),
+      name: plainDash(i.name_ru || i.name || i.name_en || 'Блюдо').trim().slice(0, 60),
       role: pick(ROLE_SYN[roleRaw] || roleRaw, ['food', 'drink', 'sauce'], 'food'),
       fat: pick(FAT_SYN[fatRaw] || fatRaw, ['none', 'light', 'heavy', 'included'], 'none'),
       grams: num(i.grams ?? i.weight ?? i.g), grams_low: num(i.grams_low), grams_high: num(i.grams_high),
@@ -539,13 +539,13 @@ function clean(j) {
   let options = j.options;
   if (typeof options === 'string') options = options.split(/[,;\/\n]|\s\|\s/);
   options = (Array.isArray(options) ? options : []).map(o => typeof o === 'object' && o ? o.label ?? o.text ?? o.value ?? o.option ?? '' : o)
-    .map(o => String(o ?? '').trim()).filter(Boolean).slice(0, 5).map(o => o.slice(0, 40));
+    .map(o => plainDash(o).trim()).filter(Boolean).slice(0, 5).map(o => o.slice(0, 40));
   return {
     items: merged,
     confidence: lowConf ? 'low' : pick(j.confidence, ['low', 'medium', 'high'], 'medium'),
-    question: options.length ? String(j.question || '').slice(0, 120) : '',
+    question: options.length ? plainDash(j.question).slice(0, 120) : '',
     options: String(j.question || '') ? options : [],
-    about: String(j.about || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+    about: plainDash(j.about).replace(/\s+/g, ' ').trim().slice(0, 40),
     ...(bad ? { bad } : {}),
   };
 }
@@ -585,8 +585,8 @@ async function advice(me, body) {
   if (!KEY) throw fail(500, 'Сервер не настроен: нет ключа нейросети');
   const scope = body.scope === 'month' ? 'month' : 'today';
   // у чата с Фитом свой дневной запас вопросов, у карточки советов — свой; оба ограничены, каждый вопрос — один вызов нейросети
-  if (body.chat) rate('advchat:' + me.id, FIT_CHAT_DAILY, 864e5, 'На сегодня вопросы Фиту закончились — завтра отвечу снова 🌙');
-  else rate('adv:' + me.id, ADVICE_DAILY, 864e5, 'Советы на сегодня закончились — завтра снова помогу 🌙');
+  if (body.chat) rate('advchat:' + me.id, FIT_CHAT_DAILY, 864e5, 'На сегодня вопросы Фиту закончились, завтра отвечу снова 🌙');
+  else rate('adv:' + me.id, ADVICE_DAILY, 864e5, 'Советы на сегодня закончились, завтра снова помогу 🌙');
   const facts = JSON.stringify(body.facts ?? {}).replace(/[<>]/g, ' ');
   const ask = String(body.ask || '').replace(/[<>\n\r]/g, ' ').trim().slice(0, 400);
   const clean = v => String(v ?? '').replace(/[<>\n\r]/g, ' ').trim().slice(0, 300);
@@ -615,8 +615,8 @@ async function advice(me, body) {
     } finally { clearTimeout(tm); }
   };
   let j; try { j = await askModel(MODELS.gemini); } catch (e) { console.error('advice', e.message); j = await askModel(MODELS.fast).catch(e2 => { console.error('advice2', e2.message); return null; }); }
-  if (!j) throw fail(502, 'Советник сейчас не отвечает — попробуйте через минуту');
-  const str = (v, n) => String(v ?? '').replace(/[<>]/g, '').trim().slice(0, n);
+  if (!j) throw fail(502, 'Советник сейчас не отвечает. Попробуйте через минуту');
+  const str = (v, n) => plainDash(v).replace(/[<>]/g, '').trim().slice(0, n);
   const m = j.meal && Array.isArray(j.meal.items) && j.meal.items.length ? {
     when: str(j.meal.when, 20), kcal: Math.round(+j.meal.kcal) || 0, p: Math.round(+j.meal.p) || 0,
     items: j.meal.items.slice(0, 5).map(i => ({ name: str(i?.name, 50), grams: Math.round(+i?.grams) || 0 })).filter(i => i.name) } : null;
@@ -624,7 +624,7 @@ async function advice(me, body) {
   // в чате ответ Фита ложится обычным сообщением в переписку (пуш не нужен — человек ждёт ответа в открытом чате)
   if (chat) {
     const text = [out.summary,
-      out.meal ? `\n🍽 На ${out.meal.when || 'следующий приём'}${out.meal.kcal ? ` · ≈${out.meal.kcal} ккал` : ''}:\n${out.meal.items.map(i => `• ${i.name}${i.grams ? ` — ${i.grams} г` : ''}`).join('\n')}` : '',
+      out.meal ? `\n🍽 На ${out.meal.when || 'следующий приём'}${out.meal.kcal ? ` · ≈${out.meal.kcal} ккал` : ''}:\n${out.meal.items.map(i => `• ${i.name}${i.grams ? `: ${i.grams} г` : ''}`).join('\n')}` : '',
       out.tips.length ? '\n' + out.tips.map((t, i) => `${i + 1}. ${t.title ? t.title + ': ' : ''}${t.text}`).join('\n') : ''].filter(Boolean).join('\n').slice(0, 2000);
     const r = q('INSERT INTO messages (sender, recipient, kind, body, media, meta, created, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(BOT_ID, me.id, 'text', text, null, null, now(), null);
     out.message = shapeMsg(q('SELECT * FROM messages WHERE id = ?').get(r.lastInsertRowid));
@@ -775,7 +775,7 @@ async function upload(req, res, me) {
   const spec = MEDIA_TYPES[type]; if (!spec) throw fail(415, 'Неподдерживаемый формат');
   // суточная квота на аккаунт — чтобы никто не забил диск сервера
   const used = q('SELECT COALESCE(SUM(size), 0) s FROM media WHERE owner = ? AND created > ?').get(me.id, now() - 864e5).s;
-  if (used + (buf ? buf.length : +req.headers['content-length'] || 0) > UPLOAD_DAY) throw fail(413, 'На сегодня лимит загрузок исчерпан — попробуйте завтра');
+  if (used + (buf ? buf.length : +req.headers['content-length'] || 0) > UPLOAD_DAY) throw fail(413, 'На сегодня лимит загрузок исчерпан. Попробуйте завтра');
   if (!buf) buf = await readBody(req, spec.max);
   if (buf.length < 100) throw fail(400, 'Пустой файл');
   const id = randomBytes(16).toString('hex') + spec.ext;
@@ -876,10 +876,10 @@ async function api(req, res, url) {
     rate('reg:' + ipOf(req), 10, 3_600_000);
     const b = await json(req);
     const username = String(b.username || '').trim(), name = cleanName(b.name), pass = String(b.password || '').slice(0, 256);
-    if (!USERNAME.test(username)) throw fail(400, 'Логин: 3–20 символов, латиница, цифры, точка или _');
+    if (!USERNAME.test(username)) throw fail(400, 'Логин: 3-20 символов, латиница, цифры, точка или _');
     if (!name) throw fail(400, 'Укажите имя');
-    if (FAKE_NAME.test(name)) throw fail(400, 'Это имя занято — выберите другое');
-    if (pass.length < 6) throw fail(400, 'Пароль — минимум 6 символов');
+    if (FAKE_NAME.test(name)) throw fail(400, 'Это имя занято. Выберите другое');
+    if (pass.length < 6) throw fail(400, 'Пароль: минимум 6 символов');
     if (username.toLowerCase() === BOT_USERNAME || q('SELECT 1 FROM users WHERE username = ?').get(username) || pinnedName(username)) throw fail(409, 'Такой логин уже занят');
     const hash = await hashPass(pass);
     if (q('SELECT 1 FROM users WHERE username = ?').get(username)) throw fail(409, 'Такой логин уже занят');   // пока считали хэш, логин могли занять
@@ -893,7 +893,7 @@ async function api(req, res, url) {
   if (p === '/api/auth/check' && M === 'GET') {
     rate('check:' + ipOf(req), 120, 60_000);
     const u = String(url.searchParams.get('username') || '').trim();
-    if (!USERNAME.test(u)) return send(res, 200, { available: false, reason: 'Только латиница, цифры, точка и _, 3–20 символов' });
+    if (!USERNAME.test(u)) return send(res, 200, { available: false, reason: 'Только латиница, цифры, точка и _, 3-20 символов' });
     return send(res, 200, { available: u.toLowerCase() !== BOT_USERNAME && !pinnedName(u) && !q('SELECT 1 FROM users WHERE username = ?').get(u) });
   }
   if (p === '/api/auth/login' && M === 'POST') {
@@ -956,7 +956,7 @@ async function api(req, res, url) {
     if (q('SELECT 1 FROM tomatoes WHERE sender = ? AND recipient = ? AND day = ?').get(me.id, to.id, day)) throw fail(429, `Вы уже кидали помидор в ${to.name} сегодня`);
     rate('tomato:' + me.id, 15, 864e5);
     q('INSERT INTO tomatoes (sender, recipient, day, created) VALUES (?, ?, ?, ?)').run(me.id, to.id, day, now());
-    notify(to.id, { ...fromOf(me), kind: 'tomato', title: `🍅 ${me.name} кинул(а) в вас помидор!`, body: 'Пора записать еду и БЖУ — откройте дневник.', url: '/?tab=today', tag: 'tomato' });
+    notify(to.id, { ...fromOf(me), kind: 'tomato', title: `🍅 ${me.name} кинул(а) в вас помидор!`, body: 'Пора записать еду и БЖУ: откройте дневник.', url: '/?tab=today', tag: 'tomato' });
     return send(res, 200, { ok: true });
   }
   // Доска почёта за месяц: по дням в норме калорий (дисциплина) или по % пути к весу-цели (результат).
@@ -991,17 +991,17 @@ async function api(req, res, url) {
   if (p === '/api/invite/accept' && M === 'POST') {
     rate('invacc:' + me.id, 30, 3_600_000);
     const b = await json(req, 2_000), u = inviter(String(b.code || ''));
-    if (!u) throw fail(404, 'Ссылка устарела — попросите новую');
+    if (!u) throw fail(404, 'Ссылка устарела. Попросите новую');
     if (u.id === me.id) return send(res, 200, { user: pub(u), state: 'self' });
     // человек сам удалил вас из друзей — старая ссылка не возвращает дружбу без его согласия
-    if (q('SELECT 1 FROM unfriended WHERE who = ? AND whom = ?').get(u.id, me.id)) throw fail(404, 'Ссылка устарела — попросите новую');
+    if (q('SELECT 1 FROM unfriended WHERE who = ? AND whom = ?').get(u.id, me.id)) throw fail(404, 'Ссылка устарела. Попросите новую');
     const a = Math.min(me.id, u.id), c = Math.max(me.id, u.id), was = friendState(me.id, u.id);
     if (was !== 'friends') {
       q(`INSERT INTO friends (a, b, status, created) VALUES (?, ?, 'accepted', ?) ON CONFLICT (a, b) DO UPDATE SET status = 'accepted'`).run(a, c, now());
       // «пришёл по ссылке» — только для свежих аккаунтов (первые сутки), чтобы счётчик приглашённых был честным
       const fresh = !me.ref_by && now() - me.created < 864e5;
       if (fresh) q('UPDATE users SET ref_by = ? WHERE id = ?').run(u.id, me.id);
-      notify(u.id, { title: fresh ? 'По вашей ссылке пришёл друг 🎉' : 'Новый друг', body: `${me.name} (@${me.username}) ${fresh ? 'присоединился(ась) — вы теперь друзья' : 'открыл(а) вашу ссылку — вы теперь друзья'}`, url: `/?user=${me.id}`, tag: `friend-${me.id}` });
+      notify(u.id, { title: fresh ? 'По вашей ссылке пришёл друг 🎉' : 'Новый друг', body: `${me.name} (@${me.username}) ${fresh ? 'присоединился(ась), вы теперь друзья' : 'открыл(а) вашу ссылку, вы теперь друзья'}`, url: `/?user=${me.id}`, tag: `friend-${me.id}` });
     }
     return send(res, 200, { user: pub(u), state: 'friends', already: was === 'friends' });
   }
@@ -1138,7 +1138,7 @@ async function api(req, res, url) {
   if (p === '/api/me' && M === 'PATCH') {
     const b = await json(req, 32_000);
     const name = b.name != null ? cleanName(b.name) : me.name;
-    if (b.name != null && name !== me.name && FAKE_NAME.test(name)) throw fail(400, 'Это имя занято — выберите другое');
+    if (b.name != null && name !== me.name && FAKE_NAME.test(name)) throw fail(400, 'Это имя занято. Выберите другое');
     const bio = b.bio != null ? String(b.bio).trim().slice(0, 140) : me.bio;
     let avatar = me.avatar;
     if (b.avatar !== undefined) {
@@ -1148,11 +1148,12 @@ async function api(req, res, url) {
     }
     const stats = b.stats && typeof b.stats === 'object' ? JSON.stringify({
       streak: Math.max(0, Math.min(10000, +b.stats.streak || 0)), best: Math.max(0, Math.min(10000, +b.stats.best || 0)), workouts30: Math.max(0, Math.min(100, +b.stats.workouts30 || 0)),
-      goal: String(b.stats.goal || '').slice(0, 20) }) : me.stats;
+      goal: String(b.stats.goal || '').slice(0, 20),
+      medals: (Array.isArray(b.stats.medals) ? b.stats.medals : []).map(String).filter(x => /^[a-z0-9]{2,8}$/.test(x)).slice(0, 40) }) : me.stats;
     let username = me.username;
     if (b.username != null && String(b.username).trim().toLowerCase() !== me.username.toLowerCase()) {
       username = String(b.username).trim();
-      if (!USERNAME.test(username)) throw fail(400, 'Логин: 3–20 символов, латиница, цифры, точка или _');
+      if (!USERNAME.test(username)) throw fail(400, 'Логин: 3-20 символов, латиница, цифры, точка или _');
       if (username.toLowerCase() === BOT_USERNAME || q('SELECT 1 FROM users WHERE username = ? AND id != ?').get(username, me.id)) throw fail(409, 'Такой логин уже занят');
       const pin = q('SELECT user_id FROM admin_pins WHERE name = ?').get(username.toLowerCase()); if (pin && pin.user_id !== me.id) throw fail(409, 'Такой логин уже занят');
     }
@@ -1339,7 +1340,7 @@ async function api(req, res, url) {
     if (!areFriends(me.id, other)) throw fail(403, 'Только для друзей');
     const f = flame(me.id, other);
     if (f.state !== 'out') throw fail(400, 'Огонёк не погас');
-    if (!f.canRestore) throw fail(409, 'Огонёк уже восстанавливали — второй раз нельзя');
+    if (!f.canRestore) throw fail(409, 'Огонёк уже восстанавливали, второй раз нельзя');
     q('INSERT INTO flame_restores (a, b, day, created) VALUES (?, ?, ?, ?)').run(Math.min(me.id, other), Math.max(me.id, other), f.restoreDay, now());
     dropFlame(me.id, other);
     return send(res, 200, { flame: flame(me.id, other) });
@@ -1454,7 +1455,7 @@ async function staticFile(file) {
    Такой адрес не меняется, пока не поменялся сам файл, — браузер и service worker берут его с телефона
    без единого запроса к серверу. По сети при запуске идёт только сама страница. */
 const INDEX = join(ROOT, 'index.html');
-const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'orb.js', 'liquid.js', 'flame.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
+const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'gl.js', 'orb.js', 'liquid.js', 'flame.js', 'medals.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
 async function versionAssets(html) {
   for (const a of SHELL_ASSETS) {
     let f; try { f = await staticFile(join(ROOT, a)); } catch { continue; }
@@ -1507,22 +1508,22 @@ const nfr = v => Math.round(+v || 0).toLocaleString('ru-RU');
 async function serveShare(req, res, url) {
   // адрес сайта для ссылок в превью: из PUBLIC_URL, а не из заголовка Host, который может подделать клиент
   const base = PUBLIC_URL || `${req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https'}://${String(req.headers.host || 'localhost').replace(/[^a-z0-9.:\-\[\]]/gi, '')}`;
-  let title = 'Healthy Fit — КБЖУ по фото', desc = 'Сфоткал — и знаешь, сколько съел. Граммы и КБЖУ по фото за пару секунд, вода, тренировки и друзья.', img = '/og.jpg';
+  let title = 'Healthy Fit: КБЖУ по фото', desc = 'Сфоткал, и знаешь, сколько съел. Граммы и КБЖУ по фото за пару секунд, вода, тренировки и друзья.', img = '/og.jpg';
   const [, kind, id] = /^\/(i|p)\/([^/]+)/.exec(url.pathname);
   if (kind === 'i') {
     const u = inviter(id);
     if (u) {
       const st = JSON.parse(u.stats || '{}');
       title = `${u.name} зовёт вас в Healthy Fit`;
-      desc = `${st.streak > 1 ? `Уже ${st.streak} дн. подряд записывает еду. ` : ''}Добавьтесь в друзья в одно касание — и держите серию вместе. КБЖУ по фото за пару секунд.`;
+      desc = `${st.streak > 1 ? `Уже ${st.streak} дн. подряд записывает еду. ` : ''}Добавьтесь в друзья в одно касание, и держите серию вместе. КБЖУ по фото за пару секунд.`;
       if (u.og) img = `/media/${u.og}`; else if (u.avatar) img = `/media/${u.avatar}`;
     }
   } else {
     const post = q('SELECT * FROM posts WHERE id = ?').get(Number(id));
     if (post && (post.og || post.vis === 'public')) {
       const x = post.meta ? JSON.parse(post.meta) : {}, a = q('SELECT name FROM users WHERE id = ?').get(post.user_id);
-      title = `${x.title || 'Блюдо'} — ${nfr(x.kcal)} ккал`;
-      desc = `Б ${nfr(x.p)} · Ж ${nfr(x.f)} · У ${nfr(x.c)} г. ${a?.name || ''} считает КБЖУ по фото в Healthy Fit — попробуйте со своей едой.`;
+      title = `${x.title || 'Блюдо'}: ${nfr(x.kcal)} ккал`;
+      desc = `Б ${nfr(x.p)} · Ж ${nfr(x.f)} · У ${nfr(x.c)} г. ${a?.name || ''} считает КБЖУ по фото в Healthy Fit. Попробуйте со своей едой.`;
       img = `/media/${post.og || post.media}`;
     }
   }
@@ -1575,27 +1576,27 @@ function coachEvening(u, date, weekly) {
     if (!weekly || week.length < 3) return null;   // вчера пусто — утром не корим; итоги недели — если было что считать
   } else {
     const diff = d.kcal - d.goal, ok = Math.abs(diff) <= d.goal * 0.1;
-    lines.push('Итоги вчера 🌅', `Съедено ${nf(d.kcal)} из ${nf(d.goal)} ккал — ${ok ? 'в норме ✅' : diff > 0 ? `перебор ${nf(diff)} ккал` : `недобор ${nf(-diff)} ккал`}`,
+    lines.push('Итоги вчера 🌅', `Съедено ${nf(d.kcal)} из ${nf(d.goal)} ккал, ${ok ? 'в норме ✅' : diff > 0 ? `перебор ${nf(diff)} ккал` : `недобор ${nf(-diff)} ккал`}`,
       `Белок ${nf(d.p)} из ${nf(d.pGoal)} г · вода ${lit(d.water)} из ${lit(d.waterGoal)} л`);
     if (week.length > 1 && !weekly) lines.push(`За 7 дней: ${inNorm} из ${week.length} дней в норме, в среднем ${nf(week.reduce((a, x) => a + x.kcal, 0) / week.length)} ккал.`);
-    const tip = d.p < d.pGoal * 0.85 ? `Совет на сегодня: добавьте ~${nf(d.pGoal - d.p)} г белка — творог, яйца, курица или рыба.`
-      : diff > d.goal * 0.1 ? 'Совет на сегодня: чуть меньше гарнира и перекусов — и день попадёт в норму.'
-      : diff < -d.goal * 0.25 ? 'Если что-то не записали — добавьте задним числом, итоги пересчитаются. Если правда ели мало: не урезайте слишком сильно — большой недобор тормозит прогресс и срывает режим.'
-      : d.water < d.waterGoal * 0.7 ? 'Совет на сегодня: держите бутылку воды на виду — до нормы не хватило.'
-      : 'Отличный день — повторите сегодня 💪';
+    const tip = d.p < d.pGoal * 0.85 ? `Совет на сегодня: добавьте ~${nf(d.pGoal - d.p)} г белка: творог, яйца, курица или рыба.`
+      : diff > d.goal * 0.1 ? 'Совет на сегодня: чуть меньше гарнира и перекусов, и день попадёт в норму.'
+      : diff < -d.goal * 0.25 ? 'Если что-то не записали, добавьте задним числом, итоги пересчитаются. Если правда ели мало: не урезайте слишком сильно: большой недобор тормозит прогресс и срывает режим.'
+      : d.water < d.waterGoal * 0.7 ? 'Совет на сегодня: держите бутылку воды на виду: до нормы не хватило.'
+      : 'Отличный день, повторите сегодня 💪';
     lines.push(tip);
   }
   if (weekly && week.length >= 3) {
     const w = (data.weights || []).filter(x => x.date > shiftDay(date, -8)), prof = data.profile || {};
     const last = (data.weights || []).at?.(-1)?.kg ?? (data.weights || [])[(data.weights || []).length - 1]?.kg;
-    if (prof.purpose) { const dl = prof.goalDate ? Math.ceil((Date.parse(prof.goalDate + 'T00:00:00Z') - Date.parse(date + 'T00:00:00Z')) / 864e5) : null; lines.push('', `🎯 ${prof.purpose}${dl > 0 ? ` — осталось ${dl} дн.` : ''} Каждый день в норме приближает.`); }
-    lines.push('', `Итоги недели: ${inNorm} из ${week.length} ${week.length === 1 ? 'дня' : 'дней'} с записями — в норме калорий.`);
+    if (prof.purpose) { const dl = prof.goalDate ? Math.ceil((Date.parse(prof.goalDate + 'T00:00:00Z') - Date.parse(date + 'T00:00:00Z')) / 864e5) : null; lines.push('', `🎯 ${prof.purpose}${dl > 0 ? `, осталось ${dl} дн.` : ''} Каждый день в норме приближает.`); }
+    lines.push('', `Итоги недели: ${inNorm} из ${week.length} ${week.length === 1 ? 'дня' : 'дней'} с записями в норме калорий.`);
     if (w.length >= 2) { const dk = Math.round((w[w.length - 1].kg - w[0].kg) * 10) / 10; lines.push(`Вес за неделю: ${dk > 0 ? '+' : dk < 0 ? '−' : ''}${String(Math.abs(dk)).replace('.', ',')} кг.`); }
     const start = (data.weights || [])[0]?.kg, tgt = +prof.target;
     if (tgt && start && last && Math.abs(start - tgt) > 0.2) {
       const pct = Math.max(0, Math.min(100, Math.round((start - last) / (start - tgt) * 100))), left = Math.round(Math.abs(last - tgt) * 10) / 10;
-      lines.push(`До цели ${String(left).replace('.', ',')} кг — пройдено ${pct}% пути.`);
-    } else if (!(data.weights || []).length) lines.push('Запишите вес в «Профиль → Прогресс» — покажу, как вы движетесь к цели.');
+      lines.push(`До цели ${String(left).replace('.', ',')} кг, пройдено ${pct}% пути.`);
+    } else if (!(data.weights || []).length) lines.push('Запишите вес в «Профиль → Прогресс», и покажу, как вы движетесь к цели.');
   }
   return lines.join('\n').trim() || null;
 }
@@ -1629,18 +1630,18 @@ const prefsOf = uid => { const r = q('SELECT data FROM user_prefs WHERE user_id 
 // Напоминания записать еду и воду — по привычкам человека (server/reminders.js). Только тем, у кого включены пуши.
 function remindTick(id, tz, today) {
   if (!q('SELECT 1 FROM push_subs WHERE user_id = ? LIMIT 1').get(id)) return;
-  const prefs = prefsOf(id); if (!prefs.meals && !prefs.water) return;
+  const prefs = prefsOf(id); if (!prefs.meals && !prefs.water && !prefs.weigh) return;
   const u = q('SELECT id, sync_digest, sync_at FROM users WHERE id = ?').get(id);
   let data = null; try { data = u.sync_digest ? JSON.parse(u.sync_digest) : null; } catch {}
   if (!data?.days) return;
   const t = now(), sent = kind => !!q('SELECT 1 FROM coach_log WHERE user_id = ? AND day = ? AND kind = ?').get(id, today, kind);
   const r = dueReminder({ minute: localMinute(t, tz), now: t, tz, day: data.days[today] || {}, usual: usualMealTimes(data.days, tz, today),
-    waterGoal: +data.settings?.waterGoal || 2000, prefs, sent });
+    waterGoal: +data.settings?.waterGoal || 2000, prefs, sent, today, weights: data.weights });
   if (!r) return;
   q('INSERT OR IGNORE INTO coach_log (user_id, day, kind) VALUES (?, ?, ?)').run(id, today, r.kind);
-  notify(id, { from: FIT, icon: r.voice ? '/img/fit-mic.png' : FIT_ICON, title: r.voice ? 'Фит 🎙️' : 'Фит', body: r.body, url: r.voice ? '/?voice=1' : '/?tab=today', tag: 'remind' });
+  notify(id, { from: FIT, icon: r.voice ? '/img/fit-mic.png' : FIT_ICON, title: r.voice ? 'Фит 🎙️' : 'Фит', body: r.body, url: r.url || (r.voice ? '/?voice=1' : '/?tab=today'), tag: 'remind' });
 }
-const COACH_HELLO = 'Привет! Я Фит — ваш советник по питанию 🥑\nЗнаю ваш дневник и отвечаю здесь на любые вопросы: что съесть на ужин, можно ли сладкое, как добрать белок. Пишите или нажмите 🎤 и спросите голосом.\nКаждое утро пришлю итоги вчерашнего дня, а если забудете записать еду — напомню. Записать можно фото или голосом: примерно лучше, чем ничего.';
+const COACH_HELLO = 'Привет! Я Фит: ваш советник по питанию 🥑\nЗнаю ваш дневник и отвечаю здесь на любые вопросы: что съесть на ужин, можно ли сладкое, как добрать белок. Пишите или нажмите 🎤 и спросите голосом.\nКаждое утро пришлю итоги вчерашнего дня, а если забудете записать еду, напомню. Записать можно фото или голосом: примерно лучше, чем ничего.';
 let coachBusy = false;
 async function coachTick() {
   if (coachBusy) return; coachBusy = true;
@@ -1671,7 +1672,7 @@ async function coachTick() {
           let data = null; try { data = u.sync_digest ? JSON.parse(u.sync_digest) : null; } catch {}
           const recent = data?.days ? [1, 2, 3].some(i => dayStatsOf(data, shiftDay(today, -i)).meals) : false;
           if (recent && !dayStatsOf(data, today).meals)
-            coachSay(id, 'Сегодня в дневнике пусто 🙂\nЗапишите хотя бы ужин — даже примерно. Без пропусков видно настоящий прогресс, а серия не сгорит в полночь.');
+            coachSay(id, 'Сегодня в дневнике пусто 🙂\nЗапишите хотя бы ужин, даже примерно. Без пропусков видно настоящий прогресс, а серия не сгорит в полночь.');
         }
       } catch (e) { console.error('coach user', id, e.message); }
     }

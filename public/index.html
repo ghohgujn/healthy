@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>Healthy Fit — КБЖУ по фото</title>
-  <meta name="description" content="Сфотографируйте еду — получите граммы и КБЖУ за пару секунд. Дневник питания и вода.">
+  <title>Healthy Fit: КБЖУ по фото</title>
+  <meta name="description" content="Сфотографируйте еду и получите граммы и КБЖУ за пару секунд. Дневник питания и вода.">
   <meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1110" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2316181c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E">
@@ -105,6 +105,7 @@
           <small id="gcSub"></small>
         </button>
         <button class="gc-weigh" id="gcWeigh" type="button" aria-label="Записать вес"><svg class="gc-wico" aria-hidden="true"><use href="#i-scales"/></svg><small>Вес</small></button>
+        <div class="weigh-due" id="weighDue" hidden><button type="button" id="wdGo"><svg aria-hidden="true"><use href="#i-scales"/></svg><span><b id="wdTitle"></b><small id="wdSub"></small></span></button><button type="button" class="wd-later" id="wdLater">Позже</button></div>
         <div class="kz" id="kz">
           <span class="kz-ring"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle id="kzRing" cx="22" cy="22" r="19"/></svg><b id="kzNum"></b></span>
           <span class="kz-txt"><small id="gcLevel"></small><b id="gcStep"></b><span class="gc-dots" id="gcDots" aria-hidden="true"></span></span>
@@ -115,7 +116,7 @@
       <div class="day-seg seg" role="radiogroup" aria-label="Раздел дня"><button role="radio" data-goto="today" aria-checked="true">Питание</button><button role="radio" data-goto="activity" aria-checked="false">Активность</button></div>
     <nav class="week" id="week" aria-label="Выбор дня"></nav>
 
-      <button class="setup-banner" id="setupBanner" hidden><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес — 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
+      <button class="setup-banner" id="setupBanner" hidden><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес: 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
 
       <section class="card cal-card" aria-labelledby="calTitle">
         <div class="cal-text">
@@ -156,7 +157,7 @@
         <button class="day-share" id="shareDay" type="button" hidden><span class="ds-pics" id="dsPics" aria-hidden="true"></span><span class="ds-txt"><b>Выложить день</b><small>Все блюда и калории одной публикацией в ленту</small></span><svg aria-hidden="true"><use href="#i-share"/></svg></button>
         <div class="empty" id="mealsEmpty">
           <p class="empty-title">Пока пусто</p>
-          <p class="sub">Нажмите на камеру внизу и сфотографируйте тарелку — посчитаем граммы и КБЖУ.</p>
+          <p class="sub">Нажмите на камеру внизу и сфотографируйте тарелку, а мы посчитаем граммы и КБЖУ.</p>
         </div>
       </section>
 
@@ -183,7 +184,7 @@
           <div class="steps-ctl"><button class="btn btn-ghost btn-sm" id="stepsHealth" hidden><svg aria-hidden="true"><use href="#i-heart"/></svg>Из «Здоровья»</button>
           <input class="input steps-input" id="stepsInput" type="number" inputmode="numeric" min="0" max="100000" step="500" placeholder="0" aria-label="Шаги за день"></div>
         </div>
-        <p class="sub small">Калории активности — оценка по таблицам MET (±30%). Они прибавляются к дневной норме.</p>
+        <p class="sub small">Калории активности: оценка по таблицам MET (±30%). Они прибавляются к дневной норме.</p>
       </div>
     </section>
 
@@ -258,7 +259,7 @@
           <div class="row-between"><h2 class="h2 h-ico"><span id="barsTitle">Калории по дням</span></h2><span class="sub st-legend"><i></i>норма</span></div>
           <div class="seg bars-metric" id="barsMetric" role="radiogroup" aria-label="Показатель"><button role="radio" data-m="kcal" aria-checked="true">Калории</button><button role="radio" data-m="p" aria-checked="false">Белок</button><button role="radio" data-m="water" aria-checked="false">Вода</button></div>
           <div class="bars" id="weekBars"></div>
-          <p class="bars-detail" id="barsDetail" aria-live="polite">Нажмите на столбик — покажем день</p>
+          <p class="bars-detail" id="barsDetail" aria-live="polite">Нажмите на столбик, и покажем день</p>
         </div>
       </div>
 
@@ -278,7 +279,7 @@
           <label class="field"><span class="field-label">Рост, см</span><input class="input" type="number" inputmode="numeric" id="pHeight" min="120" max="230"></label>
           <label class="field"><span class="field-label">Вес, кг</span><input class="input" type="number" inputmode="decimal" id="pWeight" min="30" max="300" step="0.1"></label>
           <label class="field"><span class="field-label">Цель, кг</span><input class="input" type="number" inputmode="decimal" id="pTarget" min="30" max="300" step="0.1"></label>
-          <label class="field"><span class="field-label">% жира</span><input class="input" type="number" inputmode="decimal" id="pFat" min="3" max="60" step="0.5" placeholder="—"></label>
+          <label class="field"><span class="field-label">% жира</span><input class="input" type="number" inputmode="decimal" id="pFat" min="3" max="60" step="0.5" placeholder=""></label>
         </div>
         <p class="field-label">Активность без учёта тренировок</p>
         <div class="seg seg-wrap" id="actLevel" role="radiogroup" aria-label="Уровень активности"></div>
@@ -293,9 +294,10 @@
         <div class="row-between"><div><h2 class="h2 h-ico">Уведомления</h2><p class="sub" id="pushCardSub">Сообщения, заявки в друзья и комментарии</p></div></div>
         <div class="push-row" id="pushRow"></div>
         <div class="prefs-list" id="prefsList">
-          <label class="push-row"><div><b>Напоминать записать еду</b><small class="sub">Через 45 минут после вашего обычного завтрака, обеда и ужина — только если ещё не записали</small></div><input type="checkbox" class="switch" data-pref="meals"></label>
+          <label class="push-row"><div><b>Напоминать записать еду</b><small class="sub">Через 45 минут после вашего обычного завтрака, обеда и ужина, только если ещё не записали</small></div><input type="checkbox" class="switch" data-pref="meals"></label>
           <label class="push-row"><div><b>Напоминать про воду</b><small class="sub">В 11:30 и 16:30, если вода отстаёт от нормы</small></div><input type="checkbox" class="switch" data-pref="water"></label>
-          <label class="push-row"><div><b>Принимать помидоры 🍅</b><small class="sub">Друзья и люди из ленты могут напомнить вам записать еду — раз в день</small></div><input type="checkbox" class="switch" data-pref="tomato"></label>
+          <label class="push-row"><div><b>Напоминать взвеситься</b><small class="sub">Раз в неделю утром, если вес давно не записан</small></div><input type="checkbox" class="switch" data-pref="weigh"></label>
+          <label class="push-row"><div><b>Принимать помидоры 🍅</b><small class="sub">Друзья и люди из ленты могут напомнить вам записать еду, раз в день</small></div><input type="checkbox" class="switch" data-pref="tomato"></label>
           <label class="push-row"><div><b>Показывать меня на доске почёта</b><small class="sub">Имя и сколько дней за месяц вы были в норме калорий</small></div><input type="checkbox" class="switch" data-pref="board"></label>
         </div>
       </div>
@@ -315,7 +317,7 @@
     <!-- удержание камеры: из кнопки «вытекает» капля «Голосом», как желток отделяется от белка -->
     <div class="fab-goo" id="fabGoo" aria-hidden="true"><span class="goo-base"></span><span class="goo-drop"></span></div>
     <button class="fab-voice" id="fabVoice" tabindex="-1" aria-hidden="true" aria-label="Записать еду голосом"><span class="fv-ico"><svg><use href="#i-mic"/></svg></span></button>
-    <button class="fab" id="openCamera" aria-label="Сфотографировать еду. Удерживайте — записать голосом">
+    <button class="fab" id="openCamera" aria-label="Сфотографировать еду. Удерживайте, чтобы записать голосом">
       <svg><use href="#i-camera"/></svg>
     </button>
     <input type="file" id="photoInput" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true">
@@ -360,7 +362,7 @@
           <div class="scan" aria-hidden="true"></div>
           <div class="think" id="think" hidden><span class="think-ico" aria-hidden="true"><svg><use href="#i-mic"/></svg></span><p class="think-quote" id="thinkQuote"></p><span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
           <p class="h2">Считаю…</p>
-          <p class="sub" id="loadingHint" role="status" aria-live="polite">Определяю продукты и вес. Обычно 5–15 секунд.</p>
+          <p class="sub" id="loadingHint" role="status" aria-live="polite">Определяю продукты и вес. Обычно 5-15 секунд.</p>
           <div class="load-bar" aria-hidden="true"><i id="loadFill"></i></div>
           <button class="btn btn-ghost btn-block" id="cancelAnalyze">Отменить</button>
         </div>
@@ -412,7 +414,7 @@
             </div>
           </section>
 
-          <div class="items-head"><h3 class="h3">Что на тарелке</h3><span class="sub" id="itemsHint">граммы — нажмите на число</span></div>
+          <div class="items-head"><h3 class="h3">Что на тарелке</h3><span class="sub" id="itemsHint">граммы: нажмите на число</span></div>
           <ul class="items" id="items"></ul>
           <div class="add-item" id="addItem">
             <button class="add-item-btn" id="addItemBtn" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>Продукт</button>
@@ -424,7 +426,7 @@
             </form>
           </div>
 
-          <p class="conf-note" id="confNote" hidden><svg aria-hidden="true"><use href="#i-alert"/></svg>Нейросеть не уверена — проверьте граммы</p>
+          <p class="conf-note" id="confNote" hidden><svg aria-hidden="true"><use href="#i-alert"/></svg>Нейросеть не уверена, проверьте граммы</p>
           <button class="report-link" id="reportMeal" type="button"><svg aria-hidden="true"><use href="#i-alert"/></svg>Посчитано неточно? Сообщить</button>
         </div>
       </div>
@@ -469,7 +471,7 @@
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="goalSheetTitle">
       <div class="sheet-head"><h2 class="h2" id="goalSheetTitle">Ради чего я стараюсь</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
       <div class="sheet-body">
-        <p class="sub">Настоящая цель держит лучше любых цифр. Напишите, ради чего — она будет на главном экране каждый день.</p>
+        <p class="sub">Настоящая цель держит лучше любых цифр. Напишите, ради чего, и она будет на главном экране каждый день.</p>
         <label class="field"><span class="field-label">Моя цель</span><input class="input" id="gsPurpose" maxlength="60" placeholder="Например: Таиланд в июне в любимых шортах"></label>
         <div class="chips" id="gsIdeas"><button type="button" class="chip">🏝 Отпуск на море</button><button type="button" class="chip">👗 Влезть в любимые джинсы</button><button type="button" class="chip">💍 Свадьба</button><button type="button" class="chip">🏃 Пробежать 10 км</button><button type="button" class="chip">❤️ Здоровье и энергия</button></div>
         <div class="grid2">
@@ -478,7 +480,7 @@
         </div>
         <button class="btn btn-primary btn-block" id="gsSave">Сохранить цель</button>
         <h3 class="h3 kz-h">Кайдзен: к цели маленькими шагами</h3>
-        <p class="sub">Одна привычка за раз. Держите её 5 дней из 7 — откроется следующая.</p>
+        <p class="sub">Одна привычка за раз. Держите её 5 дней из 7, и откроется следующая.</p>
         <ol class="kz-list" id="kzList"></ol>
       </div>
     </section>
@@ -489,6 +491,22 @@
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="flameTitle">
       <div class="sheet-head"><h2 class="h2" id="flameTitle">Ваш огонёк</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
       <div class="sheet-body" id="flameBody"></div>
+    </section>
+  </div>
+
+  <div class="sheet-wrap" id="medalsSheet" hidden>
+    <div class="scrim" data-close></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="medalsTitle">
+      <div class="sheet-head"><h2 class="h2" id="medalsTitle">Медали</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body" id="medalsBody"></div>
+    </section>
+  </div>
+
+  <div class="sheet-wrap" id="medalView" hidden>
+    <div class="scrim" data-close></div>
+    <section class="sheet mv" role="dialog" aria-modal="true" aria-label="Медаль">
+      <div class="sheet-head"><span></span><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body" id="mvBody"></div>
     </section>
   </div>
 
@@ -504,7 +522,7 @@
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="weighTitle">
       <div class="sheet-head"><h2 class="h2" id="weighTitle">Вес сегодня</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
       <div class="sheet-body">
-        <p class="sub" id="wsHint">Утром, натощак, после туалета — так цифры честнее.</p>
+        <p class="sub" id="wsHint">Утром, натощак, после туалета: так цифры честнее.</p>
         <div class="weigh weigh-big"><button class="round-btn" id="wsMinus" aria-label="Меньше на 0,1 кг"><svg><use href="#i-minus"/></svg></button><input class="input" id="wsInput" type="number" inputmode="decimal" step="0.1" min="30" max="300" aria-label="Вес, кг"><span class="ws-kg">кг</span><button class="round-btn" id="wsPlus" aria-label="Больше на 0,1 кг"><svg><use href="#i-plus"/></svg></button></div>
         <button class="btn btn-primary btn-block" id="wsSave">Записать</button>
       </div>
@@ -536,7 +554,7 @@
             <button class="btn btn-ghost btn-sm" id="importBtn">Импорт</button>
             <input type="file" id="importInput" accept="application/json" class="sr-only">
           </div>
-          <p class="sub small">Дневник хранится только на этом устройстве. Фото отправляется нейросети для распознавания; в приложении остаётся лишь миниатюра. Оценка по фото приблизительная (обычно ±20–35%).</p>
+          <p class="sub small">Дневник хранится только на этом устройстве. Фото отправляется нейросети для распознавания; в приложении остаётся лишь миниатюра. Оценка по фото приблизительная (обычно ±20-35%).</p>
         </div>
       </div>
     </section>
@@ -566,7 +584,7 @@
     <div class="composer" id="composer">
       <button class="cmp-btn" id="recTrash" aria-label="Отменить запись" hidden><svg><use href="#i-trash"/></svg></button>
       <input class="cmp-input" id="msgInput" placeholder="Сообщение" maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Сообщение">
-      <div class="rec-status" id="recStatus" hidden role="status"><span class="rec-dot" aria-hidden="true"></span><span class="rec-time" id="recTime">0:00</span><span class="rec-hint" id="recHint"><svg aria-hidden="true"><use href="#i-back"/></svg>Влево — отмена</span><button class="rec-cancel-btn" id="recCancel" type="button">Отмена</button></div>
+      <div class="rec-status" id="recStatus" hidden role="status"><span class="rec-dot" aria-hidden="true"></span><span class="rec-time" id="recTime">0:00</span><span class="rec-hint" id="recHint"><svg aria-hidden="true"><use href="#i-back"/></svg>Влево: отмена</span><button class="rec-cancel-btn" id="recCancel" type="button">Отмена</button></div>
       <button class="cmp-btn cmp-main" id="sendBtn" aria-label="Записать голосовое"><svg><use href="#i-mic"/></svg></button>
       <div class="rec-lockpill" id="recLock" aria-hidden="true"><svg class="lk-ico" viewBox="0 0 24 24"><path class="lk-shackle" d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5" y="11" width="14" height="10" rx="2.5"/></svg><svg class="lk-chev"><use href="#i-chev"/></svg></div>
     </div>
@@ -588,7 +606,7 @@
       <div class="sheet-head"><h2 class="h2" id="reportTitle">Что посчитано не так?</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
       <form class="sheet-body report-form" id="reportForm" novalidate>
         <div class="report-case"><img id="reportThumb" alt=""><div><b id="reportMealName"></b><small id="reportMacros"></small></div></div>
-        <fieldset class="report-reasons"><legend class="field-label">Что не так — можно выбрать несколько</legend>
+        <fieldset class="report-reasons"><legend class="field-label">Что не так? Можно выбрать несколько</legend>
           <div class="chips" id="reportReasons">
             <button type="button" class="chip" role="checkbox" aria-checked="false" data-r="dish">Не то блюдо</button>
             <button type="button" class="chip" role="checkbox" aria-checked="false" data-r="weight">Неверный вес</button>
@@ -641,7 +659,7 @@
       <form class="comment-form" id="commentForm">
         <div class="cmt-circle-rec" id="cmtCircle" hidden aria-hidden="true"><video id="cmtCircleVideo" playsinline muted autoplay></video></div>
         <input class="cmp-input" id="commentInput" maxlength="500" placeholder="Комментарий…" autocomplete="off" enterkeyhint="send" aria-label="Комментарий">
-        <div class="cmt-rec" id="cmtRec" hidden role="status"><span class="rec-dot" aria-hidden="true"></span><b id="cmtRecTime">0:00</b><span class="cmt-rec-hint"><svg aria-hidden="true"><use href="#i-back"/></svg>влево — отмена</span><button class="rec-cancel-btn" id="cmtRecCancel" type="button">Отмена</button></div>
+        <div class="cmt-rec" id="cmtRec" hidden role="status"><span class="rec-dot" aria-hidden="true"></span><b id="cmtRecTime">0:00</b><span class="cmt-rec-hint"><svg aria-hidden="true"><use href="#i-back"/></svg>влево: отмена</span><button class="rec-cancel-btn" id="cmtRecCancel" type="button">Отмена</button></div>
         <button class="cmp-btn cmp-main" id="cmtMain" type="submit" aria-label="Отправить комментарий"><svg><use href="#i-send"/></svg></button>
         <div class="rec-lockpill" id="cmtLock" aria-hidden="true"><svg class="lk-ico" viewBox="0 0 24 24"><path class="lk-shackle" d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5" y="11" width="14" height="10" rx="2.5"/></svg><svg class="lk-chev"><use href="#i-chev"/></svg></div>
       </form>
@@ -673,7 +691,7 @@
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="invTitle">
       <div class="sheet-head"><h2 class="h2" id="invTitle">Пригласить друзей</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
       <div class="sheet-body inv-body">
-        <p class="sub">Кто откроет ссылку, сразу окажется у вас в друзьях — без поиска и заявок. Так её увидят в мессенджере:</p>
+        <p class="sub">Кто откроет ссылку, сразу окажется у вас в друзьях, без поиска и заявок. Так её увидят в мессенджере:</p>
         <figure class="inv-card loading"><img id="invCard" alt="Превью ссылки: ваш профиль и последнее блюдо"></figure>
         <button class="inv-link" id="invCopy" type="button"><svg aria-hidden="true"><use href="#i-link"/></svg><span id="invLink">…</span><b>Копировать</b></button>
         <div id="invApps"></div>
@@ -783,9 +801,11 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/calc.js"></script>
+  <script src="/gl.js"></script>
   <script src="/orb.js"></script>
   <script src="/liquid.js"></script>
   <script src="/flame.js"></script>
+  <script src="/medals.js"></script>
   <script src="/app.js"></script>
   <script src="/social.js"></script>
   <script src="/share.js"></script>

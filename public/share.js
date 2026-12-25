@@ -285,7 +285,7 @@
       // карточку собираем на телефоне и кладём на сервер — по ней Telegram и WhatsApp рисуют превью
       const card = await profileCard(me); img.src = card; img.parentElement.classList.remove('loading');
       try { const id = await upload(card); const r = await S().api('/api/me/og', { method: 'POST', body: { media: id } }); inv.og = r.og; } catch {}
-      return { url, text: `${me.name} зовёт вас в Healthy Fit — КБЖУ по фото за пару секунд. Откройте ссылку — и мы сразу друзья 👇` };
+      return { url, text: `${me.name} зовёт вас в Healthy Fit: КБЖУ по фото за пару секунд. Откройте ссылку, и мы сразу друзья 👇` };
     };
     ready = prep().catch(e => { HF.toast(e.message); throw e; });
     box.appendChild(appsRow(() => ready));
@@ -300,7 +300,7 @@
   function confirmReset() {
     const b = $('#invReset');
     if (Date.now() - resetArm < 3000) { resetArm = 0; b.textContent = 'Сменить ссылку'; return true; }
-    resetArm = Date.now(); b.textContent = 'Нажмите ещё раз — старая перестанет работать';
+    resetArm = Date.now(); b.textContent = 'Нажмите ещё раз: старая перестанет работать';
     setTimeout(() => { if (resetArm && Date.now() - resetArm >= 2900) { resetArm = 0; b.textContent = 'Сменить ссылку'; } }, 3100);
     return false;
   }
@@ -317,7 +317,7 @@
           // карточку-превью для мессенджеров ставит только автор; у чужого поста превью — его фото
           if (post.mine) { const card = await postCard(post); const id = await upload(card); await S().api(`/api/posts/${post.id}/og`, { method: 'POST', body: { media: id } }); }
           const m = post.meta || {};
-          return { url: `${location.origin}/p/${post.id}?r=${inv.code}`, text: `${m.title || 'Моя еда'} — ${nf(m.kcal)} ккал · Б ${nf(m.p)} Ж ${nf(m.f)} У ${nf(m.c)}. Считаю КБЖУ по фото в Healthy Fit` };
+          return { url: `${location.origin}/p/${post.id}?r=${inv.code}`, text: `${m.title || 'Моя еда'}: ${nf(m.kcal)} ккал · Б ${nf(m.p)} Ж ${nf(m.f)} У ${nf(m.c)}. Считаю КБЖУ по фото в Healthy Fit` };
         })();
         postCache.set(post.id, p); p.catch(() => postCache.delete(post.id));
       }

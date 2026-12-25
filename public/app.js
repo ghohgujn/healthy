@@ -94,11 +94,12 @@
       try { const p = packDb(), cutoff = Date.now() - 7 * 864e5; for (const d of Object.values(p.days)) d.meals = d.meals.map(m => m.time < cutoff ? { ...m, thumb: '' } : m); localStorage.setItem(KEY, JSON.stringify(p)); }
       catch { ok = false; }
     }
+    window.HFMedals?.later(2600);   // новая медаль покажется сама, когда экран свободен
     window.HFSocial?.onSave();   // в облако — в любом случае, даже если телефон не смог записать у себя
     return ok;
   }
   // сюда почти не попадаем: если телефон всё же не смог записать — запись не потеряна, она в облаке и в открытом приложении
-  const STORAGE_FULL = 'Память телефона заполнена — запись сохранена в облаке';
+  const STORAGE_FULL = 'Память телефона заполнена, запись сохранена в облаке';
 
   /* ---------- helpers ---------- */
   const $ = s => document.querySelector(s);
@@ -152,6 +153,8 @@
     out.weights.sort((a, b) => a.date.localeCompare(b.date));
     if (!out.profile.configured && rem.profile.configured) { out.profile = rem.profile; Object.assign(out.settings, rem.settings); }
     out.settings.bestStreak = Math.max(out.settings.bestStreak || 0, rem.settings?.bestStreak || 0);
+    // медали с двух телефонов складываются, дата берётся самая ранняя
+    const md = { ...(rem.settings?.medals || {}) }; for (const [id, k] of Object.entries(out.settings.medals || {})) md[id] = md[id] && md[id] < k ? md[id] : k; if (Object.keys(md).length) out.settings.medals = md;
     out.tomb = [...tomb].slice(-1000);
     return out;
   }
@@ -315,7 +318,7 @@
     { title: 'Записать хотя бы один приём пищи', done: k => statsOf(k).meals >= 1, now: k => [statsOf(k).meals, 1], go: 'food' },
     { title: 'Записать завтрак, обед и ужин', done: k => statsOf(k).meals >= 3, now: k => [statsOf(k).meals, 3], go: 'food' },
     { title: 'Выпить 6 стаканов воды', done: k => (db.days[k]?.water || 0) >= 1500, now: k => [Math.floor((db.days[k]?.water || 0) / 250), 6], go: 'water' },
-    { title: 'Белок — хотя бы 80% нормы', done: k => { const s = statsOf(k); return s.meals > 0 && s.p >= db.settings.p * 0.8; }, now: k => [r0(statsOf(k).p), Math.ceil(db.settings.p * 0.8)], go: 'food' },
+    { title: 'Белок: хотя бы 80% нормы', done: k => { const s = statsOf(k); return s.meals > 0 && s.p >= db.settings.p * 0.8; }, now: k => [r0(statsOf(k).p), Math.ceil(db.settings.p * 0.8)], go: 'food' },
     { title: 'День в норме калорий (±10%)', done: k => { const s = statsOf(k); return s.meals >= 2 && Math.abs(s.kcal - s.goal) <= s.goal * 0.1; }, now: k => { const s = statsOf(k); return [r0(s.kcal), r0(s.goal * 0.9)]; }, go: 'food' },
     { title: '7 000 шагов или тренировка', done: k => (db.days[k]?.acts?.length || 0) > 0 || stepsOf(k) >= 7000, now: k => [stepsOf(k), 7000], go: 'act' },
     { title: 'Держать всё вместе: еда, вода, норма', done: k => KAIZEN[1].done(k) && KAIZEN[2].done(k) && KAIZEN[4].done(k), now: k => [[1, 2, 4].filter(i => KAIZEN[i].done(k)).length, 3], go: 'food' },
@@ -341,20 +344,27 @@
   function goalInfo() {
     const p = db.profile; let when = '';
     if (p.goalDate) { const d = Math.ceil((Date.parse(p.goalDate + 'T00:00') - Date.parse(today() + 'T00:00')) / 864e5); if (d >= 0) when = d === 0 ? 'сегодня!' : `через ${d} ${pluralRu(d, 'день', 'дня', 'дней')}`; }
-    return { purpose: (p.purpose || '').trim(), when };
+    // % пути по весу: от первого взвешивания к последнему (сглаженный тренд отстаёт на недели и прячет прогресс)
+    const tgt = +p.target, ws = db.weights, start = ws[0]?.kg, kg = ws.length >= 2 ? ws.at(-1).kg : null; let pct = null, left = '';
+    if (tgt && start && kg && Math.abs(start - tgt) >= 0.5) { pct = Math.max(0, Math.min(100, Math.round((start - kg) / (start - tgt) * 100))); if (pct < 100) left = String(Math.round(Math.abs(kg - tgt) * 10) / 10).replace('.', ','); }
+    // взвешивание раз в неделю: чаще вес скачет из-за воды, реже человек теряет связь с целью
+    const n = ws.length ? Math.round((Date.parse(today() + 'T12:00Z') - Date.parse(ws.at(-1).date + 'T12:00Z')) / 864e5) : -1;
+    const weigh = n >= 7 ? `Взвеситься: прошло ${n} ${pluralRu(n, 'день', 'дня', 'дней')}` : n < 0 && tgt ? 'Записать первый вес' : '';
+    return { purpose: (p.purpose || '').trim(), when, pct, left, weigh, weighDays: n };
   }
   function renderGoal() {
-    const p = db.profile, { z, step, marks } = kaizen(), { purpose, when } = goalInfo(), box = $('#goalBox'), k = today();
+    const p = db.profile, { z, step, marks } = kaizen(), { purpose, when, pct, left, weigh, weighDays } = goalInfo(), box = $('#goalBox'), k = today();
     box.classList.toggle('empty-goal', !purpose);
     $('#gcLbl').textContent = purpose ? 'Ради чего' : 'Ваша цель'; $('#gcWhen').hidden = !when; $('#gcWhen').textContent = when;
     $('#gcTitle').textContent = purpose || 'Ради чего вы стараетесь?';
-    // % пути по весу: от первого взвешивания к последнему (сглаженный тренд отстаёт на недели и прячет прогресс)
-    const tgt = +p.target, ws = db.weights, start = ws[0]?.kg, now = ws.length >= 2 ? ws.at(-1).kg : null;
-    let pct = null;
-    if (tgt && start && now && Math.abs(start - tgt) >= 0.5) pct = Math.max(0, Math.min(100, Math.round((start - now) / (start - tgt) * 100)));
-    $('#gcSub').textContent = pct !== null ? `Пройдено ${pct}%, до цели ${String(Math.round(Math.abs(now - tgt) * 10) / 10).replace('.', ',')} кг`
-      : !purpose ? 'Напишите её — будете видеть каждый раз, как откроете приложение' : !tgt ? 'Укажите вес-цель — покажем, сколько пройдено' : 'Запишите вес 2 раза — покажем, сколько пройдено';
-    $('#gcBar').hidden = !purpose; box.style.setProperty('--go', `${Math.max(2, pct ?? 0)}%`);
+    const tgt = +p.target;
+    $('#gcSub').textContent = pct !== null ? left ? `Пройдено ${pct}%, до цели ${left} кг` : 'Цель достигнута!'
+      : !purpose ? 'Напишите её, и будете видеть каждый раз, как откроете приложение' : !tgt ? 'Укажите вес-цель, и покажем, сколько пройдено' : 'Запишите вес 2 раза, и покажем, сколько пройдено';
+    $('#gcBar').hidden = !purpose; box.style.setProperty('--go', `${Math.max(3, Math.min(95, pct ?? 0))}%`);
+    // к цели идёт ваш огонёк
+    const fire = streakInfo(), mk = $('#gcMark'), fk = `${HFFlame.level(fire.count)}`; if (mk.dataset.fk !== fk) { mk.dataset.fk = fk; mk.innerHTML = HFFlame.flame(fire.count); }
+    let skip = ''; try { skip = localStorage.getItem('hf.weighSkip') || ''; } catch {}
+    $('#weighDue').hidden = !weigh || skip > k; $('#wdTitle').textContent = weighDays >= 7 ? 'Пора взвеситься' : 'Запишите первый вес'; $('#wdSub').textContent = weighDays >= 7 ? `Прошло ${weighDays} ${pluralRu(weighDays, 'день', 'дня', 'дней')}. Лучше утром натощак` : 'От него посчитаем путь к цели';
     // шаг на сегодня
     const done = step.done(k), [have, need] = step.now(k), on = marks.filter(Boolean).length, fr = done ? 1 : Math.min(0.96, need ? have / need : 0);
     const wasDone = box.dataset.kz === `${k}:${z.level}:0` && done; box.dataset.kz = `${k}:${z.level}:${+done}`;
@@ -376,11 +386,11 @@
   $('#gsIdeas').querySelectorAll('.chip').forEach(c => c.onclick = () => { $('#gsPurpose').value = c.textContent.replace(/^\S+\s/, ''); $('#gsPurpose').focus(); });
   $('#gsSave').onclick = () => {
     const t = +String($('#gsTarget').value).replace(',', '.');
-    if ($('#gsTarget').value && !(t >= 30 && t <= 300)) { toast('Вес-цель — от 30 до 300 кг'); return; }
+    if ($('#gsTarget').value && !(t >= 30 && t <= 300)) { toast('Вес-цель: от 30 до 300 кг'); return; }
     db.profile.purpose = $('#gsPurpose').value.trim().slice(0, 60);
     db.profile.goalDate = /^\d{4}-\d{2}-\d{2}$/.test($('#gsDate').value) ? $('#gsDate').value : '';
     if ($('#gsTarget').value) db.profile.target = Math.round(t * 10) / 10;
-    save(); closeDialog($('#goalSheet')); render(); toast(db.profile.purpose ? 'Цель теперь на самом верху — увидите её сразу' : 'Сохранено');
+    save(); closeDialog($('#goalSheet')); render(); toast(db.profile.purpose ? 'Цель теперь на самом верху, увидите её сразу' : 'Сохранено');
   };
 
   /* ---------- dialogs: focus trap + scroll lock ---------- */
@@ -694,7 +704,7 @@
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 52000);   // сервер сам ждёт до 42 с (с запасной моделью) + загрузка фото
     // этапы ожидания: человек видит, что работа идёт, а не «зависло»
-    const steps = !d.image ? [[0, 'Читаю описание…'], [1500, 'Подбираю продукты и порции…'], [5000, 'Считаю КБЖУ…'], [12000, 'Почти готово…'], [16000, 'Долго думает — подключаю запасную нейросеть…'], [26000, 'Ещё немного…']] : [[0, 'Отправляю фото…'], [1200, 'Смотрю на тарелку…'], [3500, 'Определяю продукты…'], [7000, 'Оцениваю граммы и жирность…'], [12000, 'Почти готово…'], [16000, 'Долго думает — подключаю запасную нейросеть…'], [26000, 'Ещё немного…']];
+    const steps = !d.image ? [[0, 'Читаю описание…'], [1500, 'Подбираю продукты и порции…'], [5000, 'Считаю КБЖУ…'], [12000, 'Почти готово…'], [16000, 'Долго думает, подключаю запасную нейросеть…'], [26000, 'Ещё немного…']] : [[0, 'Отправляю фото…'], [1200, 'Смотрю на тарелку…'], [3500, 'Определяю продукты…'], [7000, 'Оцениваю граммы и жирность…'], [12000, 'Почти готово…'], [16000, 'Долго думает, подключаю запасную нейросеть…'], [26000, 'Ещё немного…']];
     const stepTimers = steps.map(([ms, text]) => setTimeout(() => { if (my === reqSeq) $('#loadingHint').textContent = text; }, ms));
     const slow = { clear: () => stepTimers.forEach(clearTimeout) };
     // без фото: вместо крутилки показываем, что именно сказал человек — видно, что считаем его слова
@@ -705,7 +715,7 @@
     // при пересчёте граммы, которые человек поправил сам, и добавленное вручную не теряются
     const full = i => Math.round(i.g0 || i.grams / (d.portion || 1)), fixed = rerun ? d.items.filter(i => i.own && !i.add) : [];
     const weights = [fixed.length && `Вес точно: ${fixed.map(i => `${i.name} ${full(i)} г`).join(', ')}`,
-      rerun && d.items.some(i => i.fatOwn && !i.add) && `Масло точно: ${d.items.filter(i => i.fatOwn && !i.add).map(i => `${i.name} — ${FAT_LABEL[i.fat]}`).join(', ')}`,
+      rerun && d.items.some(i => i.fatOwn && !i.add) && `Масло точно: ${d.items.filter(i => i.fatOwn && !i.add).map(i => `${i.name}: ${FAT_LABEL[i.fat]}`).join(', ')}`,
       rerun && d.gone?.length && `Этого нет: ${d.gone.map(i => i.name).join(', ')}`].filter(Boolean).join('. ').slice(0, 260);
     if (rerun) { $('#mealResult').classList.add('busy'); $('#saveMeal').disabled = true; }
     else {
@@ -729,7 +739,7 @@
           try { r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal, body }); break; }
           catch (e) {
             if (e.name === 'AbortError' || attempt >= 2 || performance.now() - t0 > 30000) { e.net = true; throw e; }
-            if (my === reqSeq) $('#loadingHint').textContent = 'Связь прервалась — отправляю ещё раз…';
+            if (my === reqSeq) $('#loadingHint').textContent = 'Связь прервалась, отправляю ещё раз…';
             await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
             if (ctrl.signal.aborted) throw Object.assign(new Error(), { name: 'AbortError' });
           }
@@ -776,7 +786,7 @@
           only: list.length > 1 ? g.dish : '', question: g === q ? data.question || '' : '', options: g === q ? data.options || [] : [] }));
         for (const it of data.items) delete it.dish;
         table.splice(table.indexOf(d) + 1, 0, ...made.slice(1));
-        if (list.length > 1) toast(`Нашёл ${list.length} ${list.length < 5 ? 'блюда' : 'блюд'} — посчитал каждое отдельно`, null, null, 3500);
+        if (list.length > 1) toast(`Нашёл ${list.length} ${list.length < 5 ? 'блюда' : 'блюд'}, посчитал каждое отдельно`, null, null, 3500);
         sheetMode(false);
       }
       renderDraft(); showState('result'); if (rerun && d.saveAfter) { d.saveAfter = false; commitDraft(false); } else if (rerun) toast('Пересчитано с уточнениями'); else $('#saveMeal').focus({ preventScroll: true });
@@ -788,10 +798,10 @@
         fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', keepalive: true,
           body: JSON.stringify({ where: 'analyze', msg: `${timedOut ? 'timeout' : err.net ? 'network' : 'http ' + (err.status || '?')} ${Math.round(performance.now() - t0)}ms ${d.image ? Math.round(d.image.length * 0.75 / 1024) + 'KB' : 'text'} online=${navigator.onLine} ${String(err.message || '').slice(0, 120)}` }) });
       } catch {}
-      if (rerun) { $('#mealResult').classList.remove('busy'); Object.assign(d, { dirty: false, saveAfter: false, hints: { ...d.done?.hints }, asked: d.done?.asked }); renderDraft(); toast(timedOut ? 'Нейросеть не успела — оставили прежний расчёт' : err.message || 'Не получилось пересчитать'); return; }
+      if (rerun) { $('#mealResult').classList.remove('busy'); Object.assign(d, { dirty: false, saveAfter: false, hints: { ...d.done?.hints }, asked: d.done?.asked }); renderDraft(); toast(timedOut ? 'Нейросеть не успела, оставили прежний расчёт' : err.message || 'Не получилось пересчитать'); return; }
       $('#mealErrorText').textContent = timedOut ? 'Нейросеть отвечает слишком долго. Попробуйте ещё раз или переснимите.'
         : navigator.onLine === false ? 'Нет интернета. Проверьте подключение.'
-        : err.net ? 'Связь со смартфона обрывается. Попробуйте ещё раз — фото уже готово.' : err.message;
+        : err.net ? 'Связь со смартфона обрывается. Попробуйте ещё раз: фото уже готово.' : err.message;
       showState('error'); $('#retryBtn').focus();
     } finally { clearTimeout(timer); slow.clear(); if (inflight === ctrl) inflight = null; }
   }
@@ -945,7 +955,7 @@
       draft.options.forEach(o => {
         const c = document.createElement('button');
         c.className = 'chip'; c.textContent = o;
-        c.onclick = () => { box.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === c))); draft.asked = `${draft.question} — ${o}`; if (/масл|жир/i.test(draft.question)) draft.items.forEach(i => delete i.fatOwn); queueRerun(); };
+        c.onclick = () => { box.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === c))); draft.asked = `${draft.question} ${o}`; if (/масл|жир/i.test(draft.question)) draft.items.forEach(i => delete i.fatOwn); queueRerun(); };
         box.appendChild(c);
       });
     }
@@ -1098,7 +1108,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     const ok = save();
     closeDialog(sheet); render();
     if (!ok) { toast(STORAGE_FULL, null, null, 7000); return null; }
-    const cur = streakInfo(), why = HFFlame.earned(cur.best) > HFFlame.earned(was.best) ? 'medal' : cur.count > was.count && HFFlame.level(cur.count) > HFFlame.level(was.count) ? 'tier' : '';
+    const cur = streakInfo(), why = cur.count > was.count && HFFlame.level(cur.count) > HFFlame.level(was.count) ? 'tier' : '';
     if (cur.count > was.count) { const ch = $('#streakChip'); ch.classList.remove('flare'); void ch.offsetWidth; ch.classList.add('flare'); }
     if (why) setTimeout(() => HFFlame.hello(why), 2100);
     if (!quiet) toast(`Добавлено${made.length > 1 ? ` блюд: ${made.length}` : ''} · ${r0(made.reduce((a, m) => a + mealTotals(m.items).kcal, 0))} ккал`, 'Отменить', () => {
@@ -1237,7 +1247,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   function renderTop() {
     const s = streakInfo(), chip = $('#streakChip');
     $('#streakNum').textContent = s.count;
-    const fk = `${s.todayDone ? s.count : -s.count}`; if (chip.dataset.fk !== fk) { chip.dataset.fk = fk; $('#streakFire').innerHTML = HFFlame.svg(s.count, { live: s.todayDone || s.risk }); }
+    const fk = `${s.todayDone ? s.count : -s.count}`; if (chip.dataset.fk !== fk) { chip.dataset.fk = fk; $('#streakFire').innerHTML = HFFlame.flame(s.count, { live: s.todayDone || s.risk }); }
     chip.classList.toggle('on', s.count > 0 && s.todayDone);
     chip.classList.toggle('risk', s.risk);
     chip.setAttribute('aria-label', `Огонёк серии: ${s.count} дн. Нажмите, чтобы узнать, как он растёт.${s.risk ? ' Запишите еду сегодня, чтобы не потерять' : ''}`);
@@ -1369,11 +1379,11 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
       const cls = s.marks[k] === 'on' || (k === today() && s.todayDone) ? 'on' : s.marks[k] === 'frz' ? 'frz' : '';
       dots += `<span><i class="${cls}">${cls === 'on' ? '<svg width="14" height="14" style="color:var(--color-on-primary)"><use href="#i-flame"/></svg>' : ''}</i>${wd[i]}</span>`;
     }
-    const msg = s.count === 0 ? 'Запишите приём пищи — начнётся серия.'
-      : s.todayDone ? `Сегодня засчитан. Рекорд — ${s.best} ${plural(s.best, 'день', 'дня', 'дней')}.`
-      : s.risk ? `Серия сгорит в полночь — запишите хотя бы один приём пищи.`
+    const msg = s.count === 0 ? 'Запишите приём пищи, и начнётся серия.'
+      : s.todayDone ? `Сегодня засчитан. Рекорд: ${s.best} ${plural(s.best, 'день', 'дня', 'дней')}.`
+      : s.risk ? `Серия сгорит в полночь. Запишите хотя бы один приём пищи.`
       : `Запишите еду сегодня, чтобы продолжить серию.`;
-    $('#streakCard').innerHTML = `${HFFlame.svg(s.count, { cls: 'flame' })}<div><b>${s.count} ${plural(s.count, 'день', 'дня', 'дней')}</b><p>${msg}${s.freezes ? ` Заморозок в запасе: ${s.freezes}.` : ''}</p></div><div class="streak-dots">${dots}</div>`;
+    $('#streakCard').innerHTML = `${HFFlame.flame(s.count, { cls: 'flame' })}<div><b>${s.count} ${plural(s.count, 'день', 'дня', 'дней')}</b><p>${msg}${s.freezes ? ` Заморозок в запасе: ${s.freezes}.` : ''}</p></div><div class="streak-dots">${dots}</div>`;
 
     const safe = HFCalc.safety(p);
     const gg = $('#goalGrid'); gg.innerHTML = '';
@@ -1405,7 +1415,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     if (t.weeks) {
       const d1 = new Date(Date.now() + t.weeksRange[0] * 7 * 864e5), d2 = new Date(Date.now() + t.weeksRange[1] * 7 * 864e5);
       const f = d => d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
-      eta = `<div><b>${f(d1)} – ${f(d2)}</b><span>цель ${p.target} кг (прогноз)</span></div>`;
+      eta = `<div><b>${f(d1)} - ${f(d2)}</b><span>цель ${p.target} кг (прогноз)</span></div>`;
     }
     $('#planCard').innerHTML = `
       <div class="plan-top"><h2 class="h2">Ваша норма</h2><span class="sub">${HFCalc.GOALS[t.goal].label}</span></div>
@@ -1419,13 +1429,13 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
       </div>
       ${planNotes(t, p)}
       ${t.safety.reasons.length ? `<p class="plan-warn">Без дефицита: ${t.safety.reasons.join(', ')}. Посоветуйтесь с врачом.</p>` : ''}
-      <p class="sub small">Формула ${p.bodyFat ? 'Каннингема (по % жира)' : 'Миффлина — Сан Жеора'}. Тренировки и шаги сверх обычных добавляются к норме в свой день. Через 2–3 недели сверьте с трендом веса.</p>`;
+      <p class="sub small">Формула ${p.bodyFat ? 'Каннингема (по % жира)' : 'Миффлина-Сан Жеора'}. Тренировки и шаги сверх обычных добавляются к норме в свой день. Через 2-3 недели сверьте с трендом веса.</p>`;
   }
   function fmtKg(v) { return (v > 0 ? '+' : v < 0 ? '−' : '') + String(Math.abs(v)).replace('.', ','); }
   function planNotes(t, p) {
     const n = [];
-    if (t.targetConflict) n.push(`Цель ${p.target} кг ${p.target > p.weight ? 'выше' : 'ниже'} текущего веса — ${p.target > p.weight ? 'выберите «Набор мышц»' : 'выберите снижение'} или поправьте цель.`);
-    if (t.limited) n.push('Темп ограничен безопасным минимумом калорий — реальная скорость ниже, чем у выбранной цели.');
+    if (t.targetConflict) n.push(`Цель ${p.target} кг ${p.target > p.weight ? 'выше' : 'ниже'} текущего веса, ${p.target > p.weight ? 'выберите «Набор мышц»' : 'выберите снижение'} или поправьте цель.`);
+    if (t.limited) n.push('Темп ограничен безопасным минимумом калорий, реальная скорость ниже, чем у выбранной цели.');
     return n.map(x => `<p class="plan-warn">${x}</p>`).join('');
   }
   window.HFPlanNotes = planNotes; window.HFfmtKg = fmtKg;
@@ -1515,15 +1525,15 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + String(Math.abs(v)).replace('.', ',');
   function statInsight(st) {
     const goal = db.profile.goal || '', lose = goal.startsWith('lose'), gain = goal.startsWith('gain');
-    if (!st.logged) return { tone: 'idle', title: 'Начните с одного приёма пищи', text: 'Сфотографируйте или наговорите, что съели, — и здесь появится ваш прогресс.' };
+    if (!st.logged) return { tone: 'idle', title: 'Начните с одного приёма пищи', text: 'Сфотографируйте или наговорите, что съели, и здесь появится ваш прогресс.' };
     const parts = [], norm = st.done ? st.inNorm / st.done : 0;
     let tone = norm >= 0.7 ? 'good' : norm >= 0.4 ? 'mid' : 'low';
-    const title = norm >= 0.7 ? 'Отличный темп — так держать' : norm >= 0.4 ? 'Хорошо идёте, есть куда расти' : 'Пора вернуться в ритм';
+    const title = norm >= 0.7 ? 'Отличный темп, так держать' : norm >= 0.4 ? 'Хорошо идёте, есть куда расти' : 'Пора вернуться в ритм';
     if (st.done) parts.push(`${st.inNorm} из ${st.done} ${plural(st.done, 'дня', 'дней', 'дней')} в норме калорий`);
-    if (st.balance && st.done >= 2) parts.push(`по расчёту ${st.estKg ? `${sgn(st.estKg)} кг` : 'вес на месте'}${lose && st.balance < 0 ? ' — в сторону цели' : gain && st.balance > 0 ? ' — в сторону цели' : ''}`);
+    if (st.balance && st.done >= 2) parts.push(`по расчёту ${st.estKg ? `${sgn(st.estKg)} кг` : 'вес на месте'}${lose && st.balance < 0 ? ', в сторону цели' : gain && st.balance > 0 ? ', в сторону цели' : ''}`);
     if (st.wDelta !== null) parts.push(`по весам ${sgn(st.wDelta)} кг`);
-    if (st.protein && st.protein < 80) parts.push(`белка не хватает — в среднем ${st.protein}% нормы`);
-    if (st.logged < st.n * 0.6) parts.push(`записаны ${st.logged} из ${st.n} дней — пропуски сбивают картину`);
+    if (st.protein && st.protein < 80) parts.push(`белка не хватает: в среднем ${st.protein}% нормы`);
+    if (st.logged < st.n * 0.6) parts.push(`записаны ${st.logged} из ${st.n} дней, пропуски сбивают картину`);
     return { tone, title, text: parts.join(' · ') + '.' };
   }
   function renderStats() {
@@ -1535,7 +1545,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     // вес
     const kg = lastKg(); if (document.activeElement !== wIn() && !wIn().value && kg) wIn().value = (+kg).toFixed(1);
     const todayW = db.weights.find(w => w.date === today());
-    $('#wNow').textContent = st.wNow ? `Тренд ${String(st.wNow).replace('.', ',')} кг${st.wDelta !== null ? ` · ${sgn(st.wDelta)} кг за ${statDays} дн.` : ''}` : 'Записывайте утром натощак, 2–3 раза в неделю';
+    $('#wNow').textContent = st.wNow ? `Тренд ${String(st.wNow).replace('.', ',')} кг${st.wDelta !== null ? ` · ${sgn(st.wDelta)} кг за ${statDays} дн.` : ''}` : 'Записывайте утром натощак, 2-3 раза в неделю';
     $('#weighBtn').textContent = todayW ? `Обновить вес за сегодня · ${String(todayW.kg).replace('.', ',')} кг` : 'Записать вес за сегодня';
     const start = db.weights[0]?.kg, tgt = +p.target;
     if (tgt && start && kg && Math.abs(start - tgt) > 0.2) {
@@ -1548,7 +1558,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     const dl = st.avgKcal - st.avgGoal;
     $('#stGrid').innerHTML = [
       tile('t-norm', 'В норме калорий', `${st.inNorm}<small>/${st.done || 0}</small>`, 'дней ±10% от цели', st.done ? st.inNorm / st.done * 100 : 0),
-      tile('t-kcal', 'Среднее в день', `${st.avgKcal || '—'}<small> ккал</small>`, st.done ? `${dl > 0 ? '+' : dl < 0 ? '−' : ''}${Math.abs(dl)} к цели ${st.avgGoal}` : 'нет полных дней', null),
+      tile('t-kcal', 'Среднее в день', `${st.avgKcal || '0'}<small> ккал</small>`, st.done ? `${dl > 0 ? '+' : dl < 0 ? '−' : ''}${Math.abs(dl)} к цели ${st.avgGoal}` : 'нет полных дней', null),
       tile('t-bal', 'Баланс', `${st.balance > 0 ? '+' : st.balance < 0 ? '−' : ''}${Math.abs(st.balance).toLocaleString('ru-RU')}<small> ккал</small>`, st.done >= 2 ? `≈ ${sgn(st.estKg)} кг по расчёту` : 'нужно 2+ дня', null),
       tile('t-prot', 'Белок', `${st.protein || 0}<small>%</small>`, `от нормы ${db.settings.p} г`, st.protein),
       tile('t-days', 'Регулярность', `${st.logged}<small>/${st.n}</small>`, `дней с записями · серия ${st.streak}`, st.logged / st.n * 100),
@@ -1573,7 +1583,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
       const [gone] = db.weights.splice(i, 1); save(); renderStats();
       toast(`Удалено: ${kgS(gone.kg)} кг за ${fmtD(gone.date)}`, 'Вернуть', () => { db.weights.push(gone); db.weights.sort((a, b) => a.date.localeCompare(b.date)); save(); renderStats(); });
     });
-    if (pts.length < 2) { box.innerHTML = `<p class="wchart-empty">${all.length >= 2 ? 'За этот период меньше двух взвешиваний — выберите период длиннее.' : 'Записывайте вес утром натощак 2–3 раза в неделю — покажем тренд без скачков воды.'}</p>`; $('#wDetail').textContent = ''; return; }
+    if (pts.length < 2) { box.innerHTML = `<p class="wchart-empty">${all.length >= 2 ? 'За этот период меньше двух взвешиваний. Выберите период длиннее.' : 'Записывайте вес утром натощак 2-3 раза в неделю, и покажем тренд без скачков воды.'}</p>`; $('#wDetail').textContent = ''; return; }
     const W = 320, H = 160, pl = 30, pr = 10, pt = 12, pb = 20, tgt = +db.profile.target || 0;
     const vals = pts.flatMap(p => [p.kg, p.trend]); const showT = tgt && Math.abs(tgt - Math.min(...vals)) < 6; if (showT) vals.push(tgt);
     let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5); if (hi - lo < 2) { hi += 1; lo -= 1; }
@@ -1637,12 +1647,12 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     box.innerHTML = rows.map(r => `<button class="bar${r.k === barSel ? ' sel' : ''}" data-bar="${r.k}" aria-label="${weekly ? `Неделя с ${fmtD(r.k)}` : fmtD(r.k)}: ${Math.round(r.v)} ${BAR_META[m][1]}"><div class="bar-col"><i class="${cls(r)}" style="height:${r.v / max * 100}%"></i><b style="bottom:${r.goal / max * 100}%"></b></div><span>${r.lbl}</span></button>`).join('');
     const detail = r => {
       const u = BAR_META[m][1], v = Math.round(r.v), g = Math.round(r.goal);
-      if (r.week) return r.nLogged ? `<b>${fmtD(r.k)} – ${fmtD(r.k2)}</b> · в среднем ${v} из ${g} ${u} · записи ${r.nLogged} из ${r.nDays} дн.` : `<b>${fmtD(r.k)} – ${fmtD(r.k2)}</b> · нет записей`;
+      if (r.week) return r.nLogged ? `<b>${fmtD(r.k)} - ${fmtD(r.k2)}</b> · в среднем ${v} из ${g} ${u} · записи ${r.nLogged} из ${r.nDays} дн.` : `<b>${fmtD(r.k)} - ${fmtD(r.k2)}</b> · нет записей`;
       if (!r.logged) return `<b>${wd[r.d.getDay()]}, ${fmtD(r.k)}</b> · нет записей`;
       return `<b>${wd[r.d.getDay()]}, ${fmtD(r.k)}</b> · ${v} из ${g} ${u}${m === 'kcal' ? ` · Б ${Math.round(r.t.p)} г` : ''} · <a href="#" data-goday="${r.k}">открыть день</a>`;
     };
     const sel = rows.find(r => r.k === barSel);
-    $('#barsDetail').innerHTML = sel ? detail(sel) : 'Нажмите на столбик — покажем день';
+    $('#barsDetail').innerHTML = sel ? detail(sel) : 'Нажмите на столбик, и покажем день';
     box.querySelectorAll('[data-bar]').forEach(b => b.onclick = () => { barSel = barSel === b.dataset.bar ? null : b.dataset.bar; renderWeekBars(); });
     $('#barsDetail').querySelector('[data-goday]')?.addEventListener('click', e => { e.preventDefault(); selected = e.target.dataset.goday; showTab('today'); render(); });
     box.setAttribute('aria-label', `${BAR_META[m][0]} за ${n} дней`);
@@ -1654,7 +1664,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     const kg = lastKg(), tw = db.weights.find(w => w.date === today());
     $('#wsInput').value = kg ? (+kg).toFixed(1) : '';
     const prev = db.weights.filter(w => w.date < today()).at(-1);
-    $('#wsHint').textContent = tw ? `Сегодня уже записано ${kgS(tw.kg)} кг — можно поправить.` : prev ? `Прошлый раз: ${kgS(prev.kg)} кг, ${fmtD(prev.date)}. Утром натощак цифры честнее.` : 'Утром, натощак, после туалета — так цифры честнее.';
+    $('#wsHint').textContent = tw ? `Сегодня уже записано ${kgS(tw.kg)} кг, можно поправить.` : prev ? `Прошлый раз: ${kgS(prev.kg)} кг, ${fmtD(prev.date).replace(/\.$/, '')}. Утром натощак цифры честнее.` : 'Утром, натощак, после туалета: так цифры честнее.';
     openDialog($('#weighSheet'), '#wsInput');
   }
   const bumpWs = d => { const v = (+String($('#wsInput').value).replace(',', '.') || lastKg() || 70) + d; $('#wsInput').value = (Math.round(v * 10) / 10).toFixed(1); };
@@ -1666,8 +1676,11 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     logWeight(Math.round(v * 10) / 10, false); db.profile.weight = Math.round(v * 10) / 10; applyProfile(); save();
     closeDialog($('#weighSheet')); render();
     const d = prev ? Math.round((v - prev.kg) * 10) / 10 : 0;
-    toast(prev && d ? `Записано: ${kgS(v)} кг (${d < 0 ? '−' : '+'}${kgS(Math.abs(d))} с ${fmtD(prev.date)}). Один день — не показатель, смотрим тренд` : `Записано: ${kgS(v)} кг`);
+    toast(prev && d ? `Записано: ${kgS(v)} кг (${d < 0 ? '−' : '+'}${kgS(Math.abs(d))} с ${fmtD(prev.date)}). Один день не показатель, смотрим тренд` : `Записано: ${kgS(v)} кг`);
   };
+  $('#wdGo').onclick = openWeigh;
+  $('#wdLater').onclick = () => { const d = new Date(); d.setDate(d.getDate() + 2); try { localStorage.setItem('hf.weighSkip', keyOf(d)); } catch {} $('#weighDue').hidden = true; toast('Напомню через пару дней'); };
+  document.addEventListener('click', e => { if (e.target.closest('[data-weigh]')) { closeDialog($('#helloSheet')); openWeigh(); } });
   const gw = $('#gcWeigh');
   gw.addEventListener('click', e => { e.stopPropagation(); openWeigh(); });
   gw.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openWeigh(); } });
@@ -1707,7 +1720,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
       input.value = [base, (finalText + interim).trim()].filter(Boolean).join(base ? ', ' : '');
       input.dispatchEvent(new Event('input'));
     };
-    r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Нет доступа к микрофону. Можно надиктовать кнопкой 🎤 на клавиатуре'); else if (e.error === 'no-speech') toast('Ничего не услышал — попробуйте ещё раз'); };
+    r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Нет доступа к микрофону. Можно надиктовать кнопкой 🎤 на клавиатуре'); else if (e.error === 'no-speech') toast('Ничего не услышал. Попробуйте ещё раз'); };
     r.onend = () => { if (rec === r) rec = null; onState?.(false); };
     try { r.start(); onState?.(true); } catch { rec = null; onState?.(false); }
   }
@@ -1736,7 +1749,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     vsUpd();
   }
   function vsStart() {
-    if (!SR) { vsState(false, 'В этом браузере нет распознавания речи — нажмите 🎤 на клавиатуре и надиктуйте'); vsIn.focus(); return; }
+    if (!SR) { vsState(false, 'В этом браузере нет распознавания речи. Нажмите 🎤 на клавиатуре и надиктуйте'); vsIn.focus(); return; }
     if (V.rec) return;
     const r = V.rec = new SR(); r.lang = 'ru-RU'; r.interimResults = true; r.continuous = true;
     const base = vsIn.value.trim(); let fin = '';
@@ -1747,9 +1760,9 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
       voiceSheet.classList.remove('speaking'); void voiceSheet.offsetWidth; voiceSheet.classList.add('speaking');   // волна «вспыхивает» на каждое слово
     };
     r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') vsState(false, 'Нет доступа к микрофону. Разрешите его или надиктуйте кнопкой 🎤 на клавиатуре');
-      else if (e.error === 'no-speech') vsState(false, 'Ничего не услышал — нажмите и говорите ещё раз'); };
+      else if (e.error === 'no-speech') vsState(false, 'Ничего не услышал. Нажмите и говорите ещё раз'); };
     r.onend = () => { clearTimeout(V.kill); if (V.rec === r) { V.rec = null; if (V.on) vsState(false); } };
-    try { r.start(); vsState(true); try { navigator.vibrate?.(12); } catch {} } catch { V.rec = null; vsState(false, 'Не удалось включить микрофон — попробуйте ещё раз'); }
+    try { r.start(); vsState(true); try { navigator.vibrate?.(12); } catch {} } catch { V.rec = null; vsState(false, 'Не удалось включить микрофон. Попробуйте ещё раз'); }
   }
   function vsStop() {
     const r = V.rec; vsState(false);   // кнопка реагирует сразу
@@ -1813,7 +1826,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     vb.onclick = pick;
     document.addEventListener('pointerdown', e => { if (open && !e.target.closest('#fabVoice, #openCamera')) hide(); }, true);
     document.addEventListener('keydown', e => { if (open && e.key === 'Escape') hide(); });
-    try { if (!localStorage.getItem('hf.fabHint2')) setTimeout(() => { if (!stack.length && tab === 'today' && $('#onb')?.hidden !== false) { toast('Удерживайте камеру — можно записать еду голосом'); localStorage.setItem('hf.fabHint2', '1'); } }, 2500); } catch {}
+    try { if (!localStorage.getItem('hf.fabHint2')) setTimeout(() => { if (!stack.length && tab === 'today' && $('#onb')?.hidden !== false) { toast('Удерживайте камеру, и можно записать еду голосом'); localStorage.setItem('hf.fabHint2', '1'); } }, 2500); } catch {}
   }
 
   /* ---------- «Назад»: закрыть верхнее окно или вернуться на прошлую вкладку ---------- */
@@ -1989,7 +2002,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   // фокус в поле внутри окна — iOS любит прокрутить саму страницу; возвращаем её на место
   document.addEventListener('focusin', e => { if (e.target.closest?.('.chat, .sheet-wrap, .uview')) setTimeout(() => { if (scrollY && stack.length) scrollTo(0, 0); syncViewport(); }, 60); });
 
-  window.HF = { startAnalysis, dictate, abortDictation, openVoice, photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal, tween, goalInfo,
+  window.HF = { statsOf, stepsOf, openWeigh, startAnalysis, dictate, abortDictation, openVoice, photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal, tween, goalInfo,
     canHello: () => !stack.length && tab === 'today' && !document.hidden && $('#onb')?.hidden !== false };
 
   /* ---------- day rollover ---------- */
@@ -2005,5 +2018,6 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   // приветствие с огоньком: раз в день, когда дневник загружен; повторно — если приложение вернули на следующий день
   const greet = ms => setTimeout(() => HFFlame.daily(), ms);
   Promise.resolve(hydratedP).then(() => greet(900), () => greet(900));
+  Promise.resolve(hydratedP).catch(() => {}).then(() => document.fonts?.load('700 40px Onest', 'Я1')).catch(() => {}).then(() => HFMedals.later(3000));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (rollDay()) render(); greet(500); } });
 })();

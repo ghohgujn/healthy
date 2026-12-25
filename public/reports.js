@@ -51,7 +51,7 @@
   const cases = $('#casesSheet'); let st = 'new';
   const itemsTable = (list, other) => list?.length ? `<table class="case-items"><tbody>${list.map(i => {
       const o = other?.find(x => x.name === i.name), changed = o && r0(o.grams) !== r0(i.grams);
-      return `<tr${changed ? ' class="chg"' : ''}><td>${esc(i.name)}</td><td>${r0(i.grams)} г</td><td>${r0(i.kcal_100)}</td></tr>`; }).join('')}</tbody></table>` : '<p class="sub small">—</p>';
+      return `<tr${changed ? ' class="chg"' : ''}><td>${esc(i.name)}</td><td>${r0(i.grams)} г</td><td>${r0(i.kcal_100)}</td></tr>`; }).join('')}</tbody></table>` : '<p class="sub small">Нет данных</p>';
   async function loadCases() {
     const box = $('#casesBody'); box.innerHTML = '<div class="uv-loading"><div class="scan"></div></div>';
     try {

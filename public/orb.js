@@ -1,20 +1,16 @@
-/* Живой шар калорий: кольцо из трёх прядей, как волна диктофона, и маленький космос внутри.
-   Чем больше съедено, тем больше звёзд и сильнее расходятся пряди; на 100% кольцо расщепляется на искры.
+/* Живой шар калорий: кольцо из трёх прядей, как волна диктофона, а внутри переливается шёлк (шейдер silk в gl.js).
+   Чем больше съедено, тем живее он течёт и сильнее расходятся пряди; на 100% кольцо расщепляется на искры.
    Рисуем на canvas: 40 кадров/с, пауза вне экрана, при открытом окне и в фоне; «меньше движения» — один неподвижный кадр. */
 (() => {
   const S = 144, C = S / 2, R = 60, RI = 47, TAU = Math.PI * 2;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let cv, x, f = 0, goal = 0, raf = 0, seen = true, last = 0, kick = 0, pal = {}, palAt = -1e9;
+  let cv, x, f = 0, goal = 0, raf = 0, seen = true, last = 0, kick = 0, dpr = 1, flow = 4, pal = {}, palAt = -1e9;
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const stars = Array.from({ length: 130 }, (_, i) => {
-    const r = 4 + (RI - 7) * Math.sqrt(Math.random()), arm = i % 2 ? Math.PI : 0;
-    return { r, a: i % 5 < 2 ? rnd(0, TAU) : arm + r * 0.095 + rnd(-0.6, 0.6), w: 0.34 + 0.9 / r, s: Math.random() < 0.14 ? rnd(1.3, 1.9) : rnd(0.45, 1.1), p: rnd(0, TAU), c: i % 9 === 0 ? 2 : i % 3 === 0 ? 1 : 0, on: Math.random() };
-  }).sort((a, b) => a.on - b.on);
   const sparks = [];
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   function palette(t) {
     if (t - palAt < 900) return; palAt = t;
-    pal = { track: css('--color-paper-2'), a: css('--orb-a'), b: css('--orb-b'), c: css('--orb-c'), hot: css('--orb-hot') };
+    pal = { track: css('--color-paper-2'), a: css('--orb-a'), b: css('--orb-b'), c: css('--orb-c'), hot: css('--orb-hot'), s1: css('--silk-1'), s2: css('--silk-2'), s3: css('--silk-3'), s4: css('--silk-4') };
   }
   const at = (r, a) => [C + Math.cos(a) * r, C + Math.sin(a) * r];
   function strand(k, t, amp, color, w) {
@@ -31,21 +27,11 @@
   function draw(ms, dt) {
     palette(ms); const t = ms / 1000, full = Math.min(1, f), over = f > 1.1;
     x.clearRect(0, 0, S, S);
-    // космос
-    x.save(); x.beginPath(); x.arc(C, C, RI, 0, TAU); x.clip();
-    const bg = x.createRadialGradient(C, C, 2, C, C, RI); bg.addColorStop(0, '#16382a'); bg.addColorStop(1, '#07130d'); x.fillStyle = bg; x.fillRect(0, 0, S, S);
-    x.globalCompositeOperation = 'lighter';
-    for (const [k, rgb] of [[0, '40,190,120'], [1, over ? '255,130,60' : '70,130,255'], [2, '170,90,220']]) {
-      const [bx, by] = at(17, t * (0.22 + k * 0.07) + k * 2.1), g = x.createRadialGradient(bx, by, 0, bx, by, 34), al = (0.10 + 0.34 * full) * (k === 2 ? 0.6 : 1);
-      g.addColorStop(0, `rgba(${rgb},${al})`); g.addColorStop(1, `rgba(${rgb},0)`); x.fillStyle = g; x.fillRect(0, 0, S, S);
+    // внутри: переливающийся шёлк. Чем больше съедено, тем живее течёт; после 110% в него вплетается тёплый цвет
+    const px = Math.round(RI * 2 * dpr), sc = 1 + kick * 0.035 * Math.sin(t * 16) + 0.012 * Math.sin(t * 1.7), d = RI * 2 * sc;
+    if (!window.HFGL?.flat('silk', x, px, px, { t: calm.matches ? 4 : flow, fill: full, hot: over ? 1 : 0, a: HFGL.rgb(pal.s1), b: HFGL.rgb(pal.s2), c: HFGL.rgb(pal.s3), d: HFGL.rgb(over ? pal.hot : pal.s4) }, C - d / 2, C - d / 2, d, d)) {
+      const g = x.createLinearGradient(C - RI, C - RI, C + RI, C + RI); g.addColorStop(0, pal.s2); g.addColorStop(0.55, pal.s3); g.addColorStop(1, pal.s1); x.fillStyle = g; x.beginPath(); x.arc(C, C, RI, 0, TAU); x.fill();
     }
-    const n = Math.round(16 + 114 * full), cols = ['#ffffff', '#a9f5c6', '#ffdc93'];
-    for (let i = 0; i < n; i++) {
-      const s = stars[i]; s.a += s.w * dt * (1 + kick * 5);
-      const [px, py] = at(Math.min(RI + 6, s.r + kick * 26 * (s.r / RI)), s.a);
-      x.globalAlpha = 0.45 + 0.55 * Math.abs(Math.sin(t * 1.3 + s.p)); x.fillStyle = cols[s.c]; x.beginPath(); x.arc(px, py, s.s, 0, TAU); x.fill();
-    }
-    x.restore();
     // кольцо
     x.beginPath(); x.arc(C, C, R, 0, TAU); x.strokeStyle = pal.track; x.lineWidth = 7; x.stroke();
     const amp = 1.2 + 2.6 * full + (f >= 1 ? 1.4 + 1.2 * Math.sin(t * 1.4) : 0) + kick * 5;
@@ -67,11 +53,11 @@
     const dt = Math.min(0.05, (ms - last) / 1000); last = ms;
     f += (goal - f) * Math.min(1, dt * 2.6); if (Math.abs(goal - f) < 0.002) f = goal;
     kick *= Math.exp(-dt * 2.4); if (kick < 0.004) kick = 0;
-    draw(ms, dt);
+    flow += dt * (1 + kick * 5); draw(ms, dt);
   }
   function wake() { if (!cv) return; if (calm.matches) { f = goal; draw(performance.now(), 0); return; } if (!raf) raf = requestAnimationFrame(loop); }
   function init(el) {
-    cv = el; const d = Math.min(3, devicePixelRatio || 1); cv.width = cv.height = S * d; x = cv.getContext('2d'); if (!x) { cv = null; return; } x.scale(d, d);
+    cv = el; const d = dpr = Math.min(3, devicePixelRatio || 1); cv.width = cv.height = S * d; x = cv.getContext('2d'); if (!x) { cv = null; return; } x.scale(d, d);
     new IntersectionObserver(e => { seen = e[0].isIntersecting; if (seen) wake(); }).observe(cv);
     document.addEventListener('visibilitychange', wake); calm.addEventListener?.('change', wake);
     cv.addEventListener('pointerdown', () => { kick = 1; wake(); });
