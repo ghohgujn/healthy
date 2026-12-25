@@ -2142,6 +2142,7 @@ html.no-select { overscroll-behavior: none; }
 .dish-chip[aria-pressed="true"] { background: var(--color-primary); color: var(--color-on-primary); border-color: var(--color-primary); }
 .add-item { display: flex; flex-wrap: wrap; gap: 8px; }
 .add-item-btn { flex: 1; width: auto; }
+.add-item-btn.add-words { flex: 0 0 48px; }
 .add-item-btn[hidden], .add-item-form[hidden] { display: none; }
 .add-item-form { flex: 1 1 100%; }
 #camWords { justify-self: end; }
