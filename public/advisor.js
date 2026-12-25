@@ -176,9 +176,10 @@
     const sayI = th.length && th.at(-1).r.at === r.at ? th.length - 1 : -1;
     box.innerHTML = head + past + (r.ask ? `<p class="adv-you">${esc(r.ask)}</p>` : '') + `<p class="adv-bubble adv-sum">${esc(r.summary)}</p>
       ${window.speechSynthesis ? `<button type="button" class="msg-say adv-say" data-say="${sayI}" aria-label="Прослушать ответ Фита"><svg aria-hidden="true"><use href="#i-sound"/></svg><span>Прослушать</span></button>` : ''}
+      <details class="adv-more" ${scope === 'month' || typedAt[scope] === r.at ? 'open' : ''}><summary>Меню и советы</summary>
       ${r.meal ? `<div class="adv-meal"><p class="adv-meal-h">🍽 На ${esc(r.meal.when || 'следующий приём')}${r.meal.kcal ? ` · ≈${r.meal.kcal} ккал${r.meal.p ? `, ${r.meal.p} г белка` : ''}` : ''}</p>
         <ul>${r.meal.items.map(i => `<li><span>${esc(i.name)}</span><b>${i.grams ? i.grams + ' г' : ''}</b></li>`).join('')}</ul></div>` : ''}
-      <ol class="adv-tips">${r.tips.map(t => `<li>${t.title ? `<b>${esc(t.title)}</b>` : ''}<p>${esc(t.text)}</p></li>`).join('')}</ol>
+      <ol class="adv-tips">${r.tips.map(t => `<li>${t.title ? `<b>${esc(t.title)}</b>` : ''}<p>${esc(t.text)}</p></li>`).join('')}</ol></details>
       <div class="adv-after">${changed ? `<button class="btn btn-primary btn-sm adv-btn" data-adv-go>Обновить — в дневнике новые записи</button>` : ''}${quick('')}</div>`;
     bind();
     if (typedAt[scope] === r.at) { typedAt[scope] = 0; typeIn(box); }

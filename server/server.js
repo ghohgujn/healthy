@@ -1147,7 +1147,7 @@ async function api(req, res, url) {
       avatar = b.avatar || null;
     }
     const stats = b.stats && typeof b.stats === 'object' ? JSON.stringify({
-      streak: Math.max(0, Math.min(10000, +b.stats.streak || 0)), workouts30: Math.max(0, Math.min(100, +b.stats.workouts30 || 0)),
+      streak: Math.max(0, Math.min(10000, +b.stats.streak || 0)), best: Math.max(0, Math.min(10000, +b.stats.best || 0)), workouts30: Math.max(0, Math.min(100, +b.stats.workouts30 || 0)),
       goal: String(b.stats.goal || '').slice(0, 20) }) : me.stats;
     let username = me.username;
     if (b.username != null && String(b.username).trim().toLowerCase() !== me.username.toLowerCase()) {
@@ -1454,7 +1454,7 @@ async function staticFile(file) {
    Такой адрес не меняется, пока не поменялся сам файл, — браузер и service worker берут его с телефона
    без единого запроса к серверу. По сети при запуске идёт только сама страница. */
 const INDEX = join(ROOT, 'index.html');
-const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
+const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'orb.js', 'flame.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
 async function versionAssets(html) {
   for (const a of SHELL_ASSETS) {
     let f; try { f = await staticFile(join(ROOT, a)); } catch { continue; }

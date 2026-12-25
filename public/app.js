@@ -151,6 +151,7 @@
     const wd = new Set(out.weights.map(w => w.date)); for (const w of rem.weights) if (!wd.has(w.date)) out.weights.push(w);
     out.weights.sort((a, b) => a.date.localeCompare(b.date));
     if (!out.profile.configured && rem.profile.configured) { out.profile = rem.profile; Object.assign(out.settings, rem.settings); }
+    out.settings.bestStreak = Math.max(out.settings.bestStreak || 0, rem.settings?.bestStreak || 0);
     out.tomb = [...tomb].slice(-1000);
     return out;
   }
@@ -174,12 +175,6 @@
   const mealTotals = items => sum(items, itemTotals);
   const dayTotals = k => sum(day(k).meals, m => mealTotals(m.items));
 
-  function setRing(el, frac) {
-    const len = 2 * Math.PI * +el.getAttribute('r');
-    el.style.strokeDasharray = `${len}`;
-    el.style.strokeDashoffset = `${len * (1 - Math.max(0, Math.min(1, frac)))}`;
-    el.classList.toggle('ring-zero', !(frac > 0.004));   // пустое кольцо без «точки» от скруглённого конца
-  }
 
   /* ---------- render ---------- */
   const WD = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
@@ -206,11 +201,13 @@
     tween(num, Math.abs(left)); num.classList.toggle('over', left < 0);
     $('#calTitleTxt').textContent = left < 0 ? 'ккал сверх цели' : 'ккал осталось';
     $('#calEaten').textContent = `${r0(t.kcal)} из ${goal}`;
-    setRing($('#calRing'), t.kcal / goal);
+    window.HFOrb?.set($('#calOrb'), t.kcal / goal);
     for (const [m, goal] of [['p', s.p], ['f', s.f], ['c', s.c + Math.round(bonus / 4)]]) {
       const card = document.querySelector(`.macro[data-m="${m}"]`);
       card.querySelector('.macro-val').innerHTML = `<b>${r0(t[m])}</b> / ${goal}`;
-      card.querySelector('.macro-bar i').style.transform = `scaleX(${goal ? Math.min(1, t[m] / goal) : 0})`;
+      const fr = goal ? t[m] / goal : 0, d = r0(goal - t[m]);
+      card.style.setProperty('--fill', `${(Math.min(1, fr) * 100).toFixed(1)}%`); card.classList.toggle('zero', fr < 0.01); card.classList.toggle('full', fr >= 0.95);
+      card.querySelector('.macro-left').textContent = d > 0 ? `ещё ${d} г` : d < 0 ? `+${-d} г` : 'ровно норма';
     }
   }
 
@@ -268,11 +265,27 @@
 
   let freshMeal = null;   // только что добавленный приём — подсвечиваем в списке
   const PORTIONS = [[1, '100%'], [0.75, '75%'], [0.5, '50%'], [0.25, '25%']];   // «Сколько съели»
+  // калории от камеры летят в шар: видно, куда легла еда. Только если шар на экране
+  function flyFood() {
+    const orb = $('#calOrb').getBoundingClientRect(), fab = $('#openCamera').getBoundingClientRect();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !orb.width || orb.top < 0 || orb.bottom > innerHeight - 60) return false;
+    const x0 = fab.left + fab.width / 2, y0 = fab.top + fab.height / 2, x1 = orb.left + orb.width / 2, y1 = orb.top + orb.height / 2;
+    for (let i = 0; i < 14; i++) {
+      const p = document.createElement('i'); p.className = 'fly-bit'; p.style.left = `${x0}px`; p.style.top = `${y0}px`; document.body.appendChild(p);
+      const dx = x1 - x0, dy = y1 - y0, side = (i % 2 ? 1 : -1) * (30 + (i * 37) % 90);
+      p.animate([{ transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 }, { transform: `translate(calc(-50% + ${dx * 0.35 + side}px), calc(-50% + ${dy * 0.45}px)) scale(1.3)`, opacity: 1, offset: 0.45 }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.3)`, opacity: 0.9 }],
+        { duration: 760 + (i * 53) % 260, delay: i * 28, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'both' }).finished.then(() => p.remove(), () => p.remove());
+    }
+    setTimeout(() => window.HFOrb?.burst(), 860);
+    return true;
+  }
   function renderMeals() {
     const list = $('#mealList'); list.innerHTML = '';
     const meals = day(selected).meals.slice().sort((a, b) => a.time - b.time);
     $('#mealsEmpty').hidden = meals.length > 0;
-    $('#shareDay').hidden = new Set(meals.map(m => m.thumb).filter(Boolean)).size < 2;
+    const pics = [...new Set(meals.map(m => m.thumb).filter(Boolean))];
+    $('#shareDay').hidden = pics.length < 2;
+    $('#dsPics').innerHTML = pics.slice(0, 3).map(() => '<img alt="">').join(''); $('#dsPics').querySelectorAll('img').forEach((im, i) => { im.src = pics[i]; });
     for (const m of meals) {
       const t = mealTotals(m.items), li = document.createElement('li'), b = document.createElement('button');
       b.className = 'meal';
@@ -284,7 +297,7 @@
       b.querySelector('.meal-title').textContent = m.name;
       b.querySelector('.meal-time').textContent = `${m.type}, ${time}${(m.portion || 1) < 1 ? `, съедено ${Math.round(m.portion * 100)}%` : ''}`;
       b.onclick = () => openMeal(m);
-      if (m.id === freshMeal) { li.classList.add('fresh'); freshMeal = null; setTimeout(() => { const y = li.getBoundingClientRect().top - innerHeight * 0.3; if (Math.abs(y) > 40) scrollBy({ top: y, behavior: 'smooth' }); }, 350); }   // показать, куда легла запись (выше всплывающей подсказки)
+      if (m.id === freshMeal) { li.classList.add('fresh'); freshMeal = null; setTimeout(() => { const y = li.getBoundingClientRect().top - innerHeight * 0.3; if (Math.abs(y) > 40) scrollBy({ top: y, behavior: 'smooth' }); }, flyFood() ? 1300 : 350); }   // показать, куда легла запись (выше всплывающей подсказки)
       li.appendChild(b); list.appendChild(li);
     }
   }
@@ -297,15 +310,19 @@
      1) его настоящая цель («Таиланд в июне») и сколько осталось — дней и % пути по весу;
      2) один маленький шаг (кайдзен): одна привычка за раз. Сделал её 5 дней из 7 — открывается следующая.
      Ступени лёгкие в начале — первые «победы» видны уже в первую неделю. */
+  // now(k) — сколько сделано сегодня [сделано, нужно]; go — что сделать прямо сейчас
   const KAIZEN = [
-    { title: 'Записать хотя бы один приём пищи', done: k => statsOf(k).meals >= 1 },
-    { title: 'Записать завтрак, обед и ужин', done: k => statsOf(k).meals >= 3 },
-    { title: 'Выпить 6 стаканов воды', done: k => (db.days[k]?.water || 0) >= 1500 },
-    { title: 'Белок — хотя бы 80% нормы', done: k => { const s = statsOf(k); return s.meals > 0 && s.p >= db.settings.p * 0.8; } },
-    { title: 'День в норме калорий (±10%)', done: k => { const s = statsOf(k); return s.meals >= 2 && Math.abs(s.kcal - s.goal) <= s.goal * 0.1; } },
-    { title: '7 000 шагов или тренировка', done: k => { const d = db.days[k]; return (d?.acts?.length || 0) > 0 || Math.max(d?.steps || 0, db.health?.[k]?.steps || 0) >= 7000; } },
-    { title: 'Держать всё вместе: еда, вода, норма', done: k => KAIZEN[1].done(k) && KAIZEN[2].done(k) && KAIZEN[4].done(k) },
+    { title: 'Записать хотя бы один приём пищи', done: k => statsOf(k).meals >= 1, now: k => [statsOf(k).meals, 1], go: 'food' },
+    { title: 'Записать завтрак, обед и ужин', done: k => statsOf(k).meals >= 3, now: k => [statsOf(k).meals, 3], go: 'food' },
+    { title: 'Выпить 6 стаканов воды', done: k => (db.days[k]?.water || 0) >= 1500, now: k => [Math.floor((db.days[k]?.water || 0) / 250), 6], go: 'water' },
+    { title: 'Белок — хотя бы 80% нормы', done: k => { const s = statsOf(k); return s.meals > 0 && s.p >= db.settings.p * 0.8; }, now: k => [r0(statsOf(k).p), Math.ceil(db.settings.p * 0.8)], go: 'food' },
+    { title: 'День в норме калорий (±10%)', done: k => { const s = statsOf(k); return s.meals >= 2 && Math.abs(s.kcal - s.goal) <= s.goal * 0.1; }, now: k => { const s = statsOf(k); return [r0(s.kcal), r0(s.goal * 0.9)]; }, go: 'food' },
+    { title: '7 000 шагов или тренировка', done: k => (db.days[k]?.acts?.length || 0) > 0 || stepsOf(k) >= 7000, now: k => [stepsOf(k), 7000], go: 'act' },
+    { title: 'Держать всё вместе: еда, вода, норма', done: k => KAIZEN[1].done(k) && KAIZEN[2].done(k) && KAIZEN[4].done(k), now: k => [[1, 2, 4].filter(i => KAIZEN[i].done(k)).length, 3], go: 'food' },
   ];
+  const stepsOf = k => Math.max(db.days[k]?.steps || 0, db.health?.[k]?.steps || 0);
+  const KZ_GO = { food: ['i-camera', 'Сфотографировать еду'], water: ['i-plus', 'Добавить стакан воды'], act: ['i-plus', 'Отметить тренировку или шаги'] };
+  $('#kzGo').onclick = () => { const g = $('#kzGo').dataset.go; if (g === 'water') { selected = today(); setWater(day(selected).water + db.settings.glass); } else if (g === 'act') showTab('activity'); else { selected = today(); openCamera(); } };
   // без побочных эффектов: day(k) создал бы пустые дни в дневнике
   function statsOf(k) { if (!db.days[k]) return { kcal: 0, p: 0, f: 0, c: 0, meals: 0, goal: db.settings.goal }; const t = dayTotals(k); return { ...t, meals: new Set(db.days[k].meals.map(m => m.grp || m.id)).size, goal: db.settings.goal + actKcal(k) }; }
   const lastDays = n => { const now = new Date(); return Array.from({ length: n }, (_, i) => keyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (n - 1 - i)))); };
@@ -316,37 +333,44 @@
     // ступень пройдена: 5 из 7 дней с момента, как её открыли (не раньше чем через 5 дней)
     if (z.level < KAIZEN.length - 1 && marks.filter(Boolean).length >= 5) {
       z.level++; z.since = today(); save();
-      setTimeout(() => { toast(`Новый уровень! Шаг ${z.level + 1}: ${KAIZEN[z.level].title.toLowerCase()}`, null, null, 5000); $('#goalCard').classList.add('level-up'); setTimeout(() => $('#goalCard').classList.remove('level-up'), 700); }, 400);
+      setTimeout(() => { toast(`Новый уровень! Шаг ${z.level + 1}: ${KAIZEN[z.level].title.toLowerCase()}`, null, null, 5000); $('#goalBox').classList.add('level-up'); setTimeout(() => $('#goalBox').classList.remove('level-up'), 700); }, 400);
       return kaizen();
     }
     return { z, step, marks, week };
   }
+  function goalInfo() {
+    const p = db.profile; let when = '';
+    if (p.goalDate) { const d = Math.ceil((Date.parse(p.goalDate + 'T00:00') - Date.parse(today() + 'T00:00')) / 864e5); if (d >= 0) when = d === 0 ? 'сегодня!' : `через ${d} ${pluralRu(d, 'день', 'дня', 'дней')}`; }
+    return { purpose: (p.purpose || '').trim(), when };
+  }
   function renderGoal() {
-    const p = db.profile, card = $('#goalCard');
-    card.hidden = selected !== today();
-    if (card.hidden) return;
-    const { z, step, marks } = kaizen();
-    const purpose = (p.purpose || '').trim();
+    const p = db.profile, { z, step, marks } = kaizen(), { purpose, when } = goalInfo(), box = $('#goalBox'), k = today();
+    box.classList.toggle('empty-goal', !purpose);
+    $('#gcLbl').textContent = purpose ? 'Ради чего' : 'Ваша цель'; $('#gcWhen').hidden = !when; $('#gcWhen').textContent = when;
     $('#gcTitle').textContent = purpose || 'Ради чего вы стараетесь?';
-    const parts = [];
-    if (p.goalDate) { const d = Math.ceil((Date.parse(p.goalDate + 'T00:00') - Date.parse(today() + 'T00:00')) / 864e5); if (d >= 0) parts.push(d === 0 ? 'сегодня!' : `через ${d} ${pluralRu(d, 'день', 'дня', 'дней')}`); }
     // % пути по весу: от первого взвешивания к последнему (сглаженный тренд отстаёт на недели и прячет прогресс)
     const tgt = +p.target, ws = db.weights, start = ws[0]?.kg, now = ws.length >= 2 ? ws.at(-1).kg : null;
     let pct = null;
     if (tgt && start && now && Math.abs(start - tgt) >= 0.5) pct = Math.max(0, Math.min(100, Math.round((start - now) / (start - tgt) * 100)));
-    if (pct !== null) parts.push(`пройдено ${pct}% пути · ${String(Math.round(Math.abs(now - tgt) * 10) / 10).replace('.', ',')} кг до цели`);
-    else if (!purpose) parts.push('Напишите цель — она будет здесь каждый день');
-    else if (!tgt) parts.push('Укажите вес-цель — покажем, сколько пройдено');
-    else parts.push('Запишите вес 2 раза — покажем прогресс');
-    $('#gcSub').textContent = parts.join(' · ');
-    $('#gcBar').hidden = pct === null; if (pct !== null) $('#gcFill').style.width = `${Math.max(3, pct)}%`;
-    $('#gcLevel').textContent = `Шаг ${z.level + 1} из ${KAIZEN.length} · ${marks.filter(Boolean).length} из 5 дней`;
+    $('#gcSub').textContent = pct !== null ? `Пройдено ${pct}%, до цели ${String(Math.round(Math.abs(now - tgt) * 10) / 10).replace('.', ',')} кг`
+      : !purpose ? 'Напишите её — будете видеть каждый раз, как откроете приложение' : !tgt ? 'Укажите вес-цель — покажем, сколько пройдено' : 'Запишите вес 2 раза — покажем, сколько пройдено';
+    $('#gcBar').hidden = !purpose; box.style.setProperty('--go', `${Math.max(2, pct ?? 0)}%`);
+    // шаг на сегодня
+    const done = step.done(k), [have, need] = step.now(k), on = marks.filter(Boolean).length, fr = done ? 1 : Math.min(0.96, need ? have / need : 0);
+    const wasDone = box.dataset.kz === `${k}:${z.level}:0` && done; box.dataset.kz = `${k}:${z.level}:${+done}`;
+    $('#gcLevel').textContent = done ? (purpose ? 'Сделано. Вы на шаг ближе' : 'Сделано на сегодня') : `Шаг ${z.level + 1} из ${KAIZEN.length} на сегодня`;
     $('#gcStep').textContent = step.title;
-    $('#gcDots').innerHTML = marks.map((on, i) => `<i class="${on ? 'on' : ''}${i === 6 ? ' today' : ''}"></i>`).join('');
+    $('#kzNum').innerHTML = done ? '<svg aria-hidden="true"><use href="#i-check"/></svg>' : need >= 1000 ? `${Math.floor(fr * 100)}%` : `${Math.min(have, need)}/${need}`;
+    const c = 2 * Math.PI * 19; $('#kzRing').style.strokeDasharray = c; $('#kzRing').style.strokeDashoffset = c * (1 - fr);
+    $('#kz').classList.toggle('done', done); if (wasDone) { $('#kz').classList.remove('just'); void $('#kz').offsetWidth; $('#kz').classList.add('just'); }
+    const [ic, lbl] = KZ_GO[step.go]; $('#kzGo').hidden = done; $('#kzGo').dataset.go = step.go; $('#kzGo').innerHTML = `<svg aria-hidden="true"><use href="#${ic}"/></svg>`; $('#kzGo').setAttribute('aria-label', lbl);
+    $('#gcDots').innerHTML = marks.map((on, i) => `<i class="${on ? 'on' : ''}${i === 6 ? ' today' : ''}"></i>`).join('') + `<em>${on} из 5 дней</em>`;
   }
   const pluralRu = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
   $('#goalCard').onclick = () => {
     $('#gsPurpose').value = db.profile.purpose || ''; $('#gsDate').value = db.profile.goalDate || ''; $('#gsTarget').value = db.profile.target || '';
+    const { z, marks } = kaizen();
+    $('#kzList').innerHTML = KAIZEN.map((x, i) => `<li class="${i < z.level ? 'done' : i === z.level ? 'now' : ''}"><i>${i < z.level ? '<svg aria-hidden="true"><use href="#i-check"/></svg>' : i + 1}</i><span>${x.title}</span>${i === z.level ? `<em>${marks.filter(Boolean).length} из 5</em>` : ''}</li>`).join('');
     $('#gsDate').min = today(); openDialog($('#goalSheet'), '#gsPurpose');
   };
   $('#gsIdeas').querySelectorAll('.chip').forEach(c => c.onclick = () => { $('#gsPurpose').value = c.textContent.replace(/^\S+\s/, ''); $('#gsPurpose').focus(); });
@@ -356,7 +380,7 @@
     db.profile.purpose = $('#gsPurpose').value.trim().slice(0, 60);
     db.profile.goalDate = /^\d{4}-\d{2}-\d{2}$/.test($('#gsDate').value) ? $('#gsDate').value : '';
     if ($('#gsTarget').value) db.profile.target = Math.round(t * 10) / 10;
-    save(); closeDialog($('#goalSheet')); render(); toast(db.profile.purpose ? 'Цель на главном экране — каждый день 💪' : 'Сохранено');
+    save(); closeDialog($('#goalSheet')); render(); toast(db.profile.purpose ? 'Цель теперь на самом верху — увидите её сразу' : 'Сохранено');
   };
 
   /* ---------- dialogs: focus trap + scroll lock ---------- */
@@ -974,10 +998,10 @@
     $('#saveMeal').disabled = !(draft.editing ? draft.items.length : ready().length);
   }
   // анимированный счётчик: цифры «докручиваются» до нового значения
-  function tween(el, to) {
+  function tween(el, to, ms = 700) {
     const from = +el.dataset.v || 0; el.dataset.v = to;
     if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = r0(to); return; }
-    const t0 = performance.now(), D = 420;
+    const t0 = performance.now(), D = ms;
     cancelAnimationFrame(el._raf);
     const step = t => { const k = Math.min(1, (t - t0) / D), e = 1 - (1 - k) ** 3; el.textContent = r0(from + (to - from) * e); if (k < 1) el._raf = requestAnimationFrame(step); };
     el._raf = requestAnimationFrame(step);
@@ -1061,7 +1085,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     }
     const now = new Date(), target = draft.day;
     const time = draft.time ? new Date(draft.time) : target === today() ? now : new Date(`${target}T${pad(now.getHours())}:${pad(now.getMinutes())}:00`);
-    const list = ready(), uid = () => Math.random().toString(36).slice(2), grp = list.length > 1 ? uid() : '';
+    const was = streakInfo(), list = ready(), uid = () => Math.random().toString(36).slice(2), grp = list.length > 1 ? uid() : '';
     if (!list.length) return null;
     const made = list.map((d, i) => {
       const m = { id: uid(), time: time.getTime() + i, type: d.type || mealType(time), name: dishName(d), thumb: d.thumb,
@@ -1074,6 +1098,9 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
     const ok = save();
     closeDialog(sheet); render();
     if (!ok) { toast(STORAGE_FULL, null, null, 7000); return null; }
+    const cur = streakInfo(), why = HFFlame.earned(cur.best) > HFFlame.earned(was.best) ? 'medal' : cur.count > was.count && HFFlame.level(cur.count) > HFFlame.level(was.count) ? 'tier' : '';
+    if (cur.count > was.count) { const ch = $('#streakChip'); ch.classList.remove('flare'); void ch.offsetWidth; ch.classList.add('flare'); }
+    if (why) setTimeout(() => HFFlame.hello(why), 2100);
     if (!quiet) toast(`Добавлено${made.length > 1 ? ` блюд: ${made.length}` : ''} · ${r0(made.reduce((a, m) => a + mealTotals(m.items).kcal, 0))} ккал`, 'Отменить', () => {
       const ids = new Set(made.map(m => m.id));
       day(target).meals = day(target).meals.filter(x => !ids.has(x.id)); ids.forEach(bury); save(); render();
@@ -1178,11 +1205,17 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   $('#avatarBtn').onclick = () => showTab('profile');
   document.querySelectorAll('.day-seg [data-goto]').forEach(b => b.onclick = () => showTab(b.dataset.goto));
   $('#actLine').style.cursor = 'pointer'; $('#actLine').onclick = () => showTab('activity');
-  $('#streakChip').onclick = () => showTab('profile');
-
+  
   /* ================= v3: streak ================= */
   // День засчитывается, если записан хотя бы один приём пищи. Пропуск закрывается «заморозкой»:
   // 1 заморозка за каждые 7 дней серии, не больше 2. Сегодня не ломает серию до полуночи.
+  // самая длинная серия в истории (без заморозок) — чтобы медали не пропадали на новом телефоне
+  let longCache = { n: -1, v: 0 };
+  function longest() {
+    const ks = Object.keys(db.days).filter(k => db.days[k]?.meals?.length).sort(); if (ks.length === longCache.n) return longCache.v;
+    let v = 0, run = 0, prev = 0; for (const k of ks) { const t = Date.parse(k + 'T12:00Z') / 864e5; run = t - prev === 1 ? run + 1 : 1; prev = t; v = Math.max(v, run); }
+    longCache = { n: ks.length, v }; return v;
+  }
   function streakInfo() {
     const logged = k => (db.days[k]?.meals?.length || 0) > 0;
     const back = (d, n) => keyOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n));
@@ -1196,7 +1229,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
       break;
     }
     // заморозки «вперёд» считаются по хронологии; для простоты берём запас, накопленный к концу
-    const best = Math.max(count, db.settings.bestStreak || 0);
+    const best = Math.max(count, db.settings.bestStreak || 0, longest());
     if (best !== db.settings.bestStreak) { db.settings.bestStreak = best; save(); }
     const risk = count > 0 && !logged(t) && now.getHours() >= 17;
     return { count, best, freezes, used, marks, todayDone: logged(t), risk };
@@ -1204,9 +1237,10 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   function renderTop() {
     const s = streakInfo(), chip = $('#streakChip');
     $('#streakNum').textContent = s.count;
+    const fk = `${s.todayDone ? s.count : -s.count}`; if (chip.dataset.fk !== fk) { chip.dataset.fk = fk; $('#streakFire').innerHTML = HFFlame.svg(s.count, { live: s.todayDone || s.risk }); }
     chip.classList.toggle('on', s.count > 0 && s.todayDone);
     chip.classList.toggle('risk', s.risk);
-    chip.setAttribute('aria-label', `Серия: ${s.count} дн.${s.risk ? ' Запишите еду сегодня, чтобы не потерять' : ''}`);
+    chip.setAttribute('aria-label', `Огонёк серии: ${s.count} дн. Нажмите, чтобы узнать, как он растёт.${s.risk ? ' Запишите еду сегодня, чтобы не потерять' : ''}`);
     paintAvatar($('#avatarTop'));
   }
   function paintAvatar(el) {
@@ -1339,7 +1373,7 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
       : s.todayDone ? `Сегодня засчитан. Рекорд — ${s.best} ${plural(s.best, 'день', 'дня', 'дней')}.`
       : s.risk ? `Серия сгорит в полночь — запишите хотя бы один приём пищи.`
       : `Запишите еду сегодня, чтобы продолжить серию.`;
-    $('#streakCard').innerHTML = `<svg class="flame"><use href="#i-flame"/></svg><div><b>${s.count} ${plural(s.count, 'день', 'дня', 'дней')}</b><p>${msg}${s.freezes ? ` Заморозок в запасе: ${s.freezes}.` : ''}</p></div><div class="streak-dots">${dots}</div>`;
+    $('#streakCard').innerHTML = `${HFFlame.svg(s.count, { cls: 'flame' })}<div><b>${s.count} ${plural(s.count, 'день', 'дня', 'дней')}</b><p>${msg}${s.freezes ? ` Заморозок в запасе: ${s.freezes}.` : ''}</p></div><div class="streak-dots">${dots}</div>`;
 
     const safe = HFCalc.safety(p);
     const gg = $('#goalGrid'); gg.innerHTML = '';
@@ -1955,7 +1989,8 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   // фокус в поле внутри окна — iOS любит прокрутить саму страницу; возвращаем её на место
   document.addEventListener('focusin', e => { if (e.target.closest?.('.chat, .sheet-wrap, .uview')) setTimeout(() => { if (scrollY && stack.length) scrollTo(0, 0); syncViewport(); }, 60); });
 
-  window.HF = { startAnalysis, dictate, abortDictation, openVoice, photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal };
+  window.HF = { startAnalysis, dictate, abortDictation, openVoice, photos, media, get hydrated() { return hydratedP; }, goBack, closeOverlays, renderStats, get draft() { return draft; }, mealTitle: () => $('#mealName').textContent, setInert, get db() { return db; }, set db(v) { db = v; }, validDb, mergeDb, save, day, mealTotals, openDialog, closeDialog, toast, render, streakInfo, keyOf, today, showTab, loadImage, paintAvatar, actKcal, tween, goalInfo,
+    canHello: () => !stack.length && tab === 'today' && !document.hidden && $('#onb')?.hidden !== false };
 
   /* ---------- day rollover ---------- */
   function rollDay() {
@@ -1966,4 +2001,9 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   setInterval(() => { if (rollDay()) render(); }, 60000);
 
   render();
+  document.documentElement.classList.add('first-in'); setTimeout(() => document.documentElement.classList.remove('first-in'), 1400);
+  // приветствие с огоньком: раз в день, когда дневник загружен; повторно — если приложение вернули на следующий день
+  const greet = ms => setTimeout(() => HFFlame.daily(), ms);
+  Promise.resolve(hydratedP).then(() => greet(900), () => greet(900));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (rollDay()) render(); greet(500); } });
 })();

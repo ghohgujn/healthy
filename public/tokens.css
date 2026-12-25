@@ -24,6 +24,7 @@
   --color-accent:   #151816;
   /* фирменный зелёный: главные кнопки, выбранное, кольцо калорий */
   --color-primary:    #1f7d47;
+  --orb-a: #1f7d47; --orb-b: #37b56c; --orb-c: #9adf6a; --orb-hot: #f0803c;
   --color-on-primary: #ffffff;
   --color-primary-soft: #e3f0e7;
   --color-primary-soft-ink: #175c35;
@@ -110,6 +111,7 @@
     --color-on-ink:   #0f1110;
     --color-accent:   #eef1ee;
     --color-primary:    #74cf91;
+  --orb-a: #74cf91; --orb-b: #3fae6c; --orb-c: #c5f58a; --orb-hot: #ff9a5c;
     --color-on-primary: #0b2214;
     --color-primary-soft: #20332a;
     --color-primary-soft-ink: #a9e3bb;
@@ -157,6 +159,7 @@
   --color-on-ink:   #0f1110;
   --color-accent:   #eef1ee;
   --color-primary:    #74cf91;
+  --orb-a: #74cf91; --orb-b: #3fae6c; --orb-c: #c5f58a; --orb-hot: #ff9a5c;
   --color-on-primary: #0b2214;
   --color-primary-soft: #20332a;
   --color-primary-soft-ink: #a9e3bb;

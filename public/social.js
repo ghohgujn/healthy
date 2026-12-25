@@ -49,7 +49,7 @@
   };
   const avaHTML = (u, cls = '') => u?.bot ? `<span class="avatar bot-ava ${cls}">${BOT_AVA}</span>` : u?.avatar ? `<span class="avatar ${cls}" style="background-image:url('${esc(u.avatar)}')"></span>` : `<span class="avatar ${cls}">${esc((u?.name || '?').charAt(0).toUpperCase())}</span>`;
   const flameBadge = f => !f || f.state === 'none' ? '' :
-    `<i class="flame-b ${f.state}" title="${f.state === 'out' ? 'Огонёк погас' : f.state === 'risk' ? 'Напишите друг другу сегодня' : 'Огонёк дружбы'}"><svg><use href="#i-flame"/></svg>${f.count}</i>`;
+    `<i class="flame-b ${f.state}" title="${f.state === 'out' ? 'Огонёк погас' : f.state === 'risk' ? 'Напишите друг другу сегодня' : 'Огонёк дружбы'}">${HFFlame.svg(f.state === 'out' ? 0 : f.count, { live: false })}${f.count}</i>`;
   const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
   const timeAgo = t => {
     const d = new Date(t), n = new Date();
@@ -124,7 +124,7 @@
   function stats() {
     const s = HF.streakInfo(), d = new Date(); let w = 0;
     for (let i = 0; i < 30; i++) { const k = HF.keyOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - i)); if (HF.db.days[k]?.acts?.length) w++; }
-    return { streak: s.count, workouts30: w, goal: HF.db.profile.goal };
+    return { streak: s.count, best: s.best, workouts30: w, goal: HF.db.profile.goal };
   }
   function renderAccountCard() {
     const c = $('#accountCard'); if (!c) return;

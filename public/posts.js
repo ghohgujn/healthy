@@ -49,7 +49,8 @@
   /* ---------- свой профиль ---------- */
   let ptab = 'posts';
   async function renderOwn() {
-    const me = S().me, tabs = $('#profTabs');
+    const me = S().me, tabs = $('#profTabs'), si = HF.streakInfo();
+    $('#profFlame').innerHTML = HFFlame.medalRow(si.best, si.count, true);
     tabs.hidden = !me; $('#profHandle').hidden = !me; $('#profStats').hidden = !me;
     if (!me) { $('#profPosts').hidden = true; $('#profParams').hidden = false; $('#profProgress').hidden = false; return; }
     $('#profHandle').textContent = '@' + me.username;
@@ -60,7 +61,7 @@
       const r = await api(`/api/users/${me.id}`);
       const u = r.user, streak = HF.streakInfo().count;
       $('#profStats').innerHTML = `<span><b>${u.postsCount}</b>${plural(u.postsCount, 'публикация', 'публикации', 'публикаций')}</span>
-        <span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><span><b>${streak}</b>серия</span>`;
+        <span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><button type="button" class="st-fire" data-flame>${HFFlame.svg(streak)}<b>${streak}</b><small>${plural(streak, 'день', 'дня', 'дней')}</small></button>`;
       if (ptab === 'posts') { $('#profPosts').innerHTML = grid(r.posts, 'Сфотографируйте еду и нажмите «Поделиться» → «В профиль». Кто увидит — все или только друзья — выбираете при публикации.'); bindGrid($('#profPosts')); }
     } catch {}
   }
@@ -80,10 +81,11 @@
       const act = { none: ['Добавить в друзья', 'primary'], sent: ['Заявка отправлена', 'ghost', true], incoming: ['Принять заявку', 'primary'], friends: ['Друзья ✓', 'ghost'] }[u.state];
       $('#uvBody').innerHTML = `<div class="uv-hero">
           ${avaHTML(u, 'uv-ava')}
-          <div class="uv-stats"><span><b>${u.postsCount}</b>${plural(u.postsCount, 'публикация', 'публикации', 'публикаций')}</span><span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><span><b>${u.stats?.streak || 0}</b>серия</span></div>
+          <div class="uv-stats"><span><b>${u.postsCount}</b>${plural(u.postsCount, 'публикация', 'публикации', 'публикаций')}</span><span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><span class="st-fire">${HFFlame.svg(u.stats?.streak || 0)}<b>${u.stats?.streak || 0}</b><small>${plural(u.stats?.streak || 0, 'день', 'дня', 'дней')}</small></span></div>
         </div>
         <p class="uv-name">${esc(u.name)} ${S().flameBadge(u.flame)}${u.iCoach ? '<span class="role-badge">подопечный</span>' : u.myCoach ? '<span class="role-badge coach">ваш тренер</span>' : ''}</p>
         ${u.bio ? `<p class="uv-bio">${esc(u.bio)}</p>` : ''}
+        ${HFFlame.medalRow(Math.max(u.stats?.best || 0, u.stats?.streak || 0), 0, false)}
         ${u.summary ? summaryCard(u) : ''}
         <div class="uv-actions">
           <button class="btn btn-${act[1]} btn-sm" id="uvFriend" ${act[2] ? 'disabled' : ''}>${act[0]}</button>

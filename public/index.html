@@ -91,12 +91,27 @@
     <header class="top">
       <div class="brand"><span class="brand-dot" aria-hidden="true"></span>Healthy Fit</div>
       <div class="top-right">
-        <button class="streak-chip" id="streakChip" aria-label="Серия дней"><svg><use href="#i-flame"/></svg><b id="streakNum">0</b></button>
+        <button class="streak-chip" id="streakChip" type="button" data-flame aria-label="Серия дней"><span id="streakFire"></span><b id="streakNum">0</b></button>
         <button class="avatar-btn" id="avatarBtn" aria-label="Профиль"><span class="avatar" id="avatarTop"></span></button>
       </div>
     </header>
 
     <main class="tab" id="tab-today">
+      <section class="card goal-box" id="goalBox" aria-label="Моя цель и шаг на сегодня">
+        <button class="goal-top" id="goalCard" type="button">
+          <span class="goal-lbl"><span id="gcLbl">Ради чего</span><em id="gcWhen" hidden></em></span>
+          <b class="goal-title" id="gcTitle"></b>
+          <span class="goal-path" id="gcBar" aria-hidden="true"><i id="gcFill"></i><u id="gcMark"></u><s></s></span>
+          <small id="gcSub"></small>
+        </button>
+        <button class="gc-weigh" id="gcWeigh" type="button" aria-label="Записать вес"><svg class="gc-wico" aria-hidden="true"><use href="#i-scales"/></svg><small>Вес</small></button>
+        <div class="kz" id="kz">
+          <span class="kz-ring"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle id="kzRing" cx="22" cy="22" r="19"/></svg><b id="kzNum"></b></span>
+          <span class="kz-txt"><small id="gcLevel"></small><b id="gcStep"></b><span class="gc-dots" id="gcDots" aria-hidden="true"></span></span>
+          <button class="kz-go" id="kzGo" type="button"></button>
+        </div>
+      </section>
+
       <div class="day-seg seg" role="radiogroup" aria-label="Раздел дня"><button role="radio" data-goto="today" aria-checked="true">Питание</button><button role="radio" data-goto="activity" aria-checked="false">Активность</button></div>
     <nav class="week" id="week" aria-label="Выбор дня"></nav>
 
@@ -109,16 +124,13 @@
           <div class="cal-foot"><p class="sub" id="calEaten">съедено 0 из 0</p><button class="link-btn" id="editGoal" aria-label="Изменить цель">Изменить</button></div>
           <p class="sub act-line" id="actLine" hidden></p>
         </div>
-        <svg class="ring ring-lg" viewBox="0 0 120 120" aria-hidden="true">
-          <circle class="ring-bg" cx="60" cy="60" r="50"/>
-          <circle class="ring-fg" id="calRing" cx="60" cy="60" r="50" style="--c: var(--color-primary)"/>
-        </svg>
+        <canvas class="orb" id="calOrb" aria-hidden="true"></canvas>
       </section>
 
       <section class="macros" aria-label="Белки, жиры, углеводы">
-        <div class="card macro" data-m="p"><p class="macro-name">Белки</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span></div>
-        <div class="card macro" data-m="f"><p class="macro-name">Жиры</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span></div>
-        <div class="card macro" data-m="c"><p class="macro-name">Углеводы</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span></div>
+        <div class="card macro" data-m="p"><p class="macro-name">Белки</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span><p class="macro-left"></p></div>
+        <div class="card macro" data-m="f"><p class="macro-name">Жиры</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span><p class="macro-left"></p></div>
+        <div class="card macro" data-m="c"><p class="macro-name">Углеводы</p><p class="macro-val"><b>0</b> / 0</p><span class="macro-bar" aria-hidden="true"><i></i></span><p class="macro-left"></p></div>
       </section>
 
       <section class="card water" aria-labelledby="waterTitle">
@@ -136,23 +148,18 @@
         <div class="water-bar" aria-hidden="true"><span id="waterBarFill"></span></div>
       </section>
 
+      <section class="card adv" id="advToday" aria-live="polite"></section>
+
       <section class="meals" aria-labelledby="mealsTitle">
-        <div class="meals-head"><h2 id="mealsTitle" class="h2 meals-title">Приёмы пищи</h2>
-          <button class="day-share" id="shareDay" hidden><svg aria-hidden="true"><use href="#i-grid"/></svg>Выложить день</button></div>
+        <div class="meals-head"><h2 id="mealsTitle" class="h2 meals-title">Приёмы пищи</h2></div>
         <ul class="meal-list" id="mealList"></ul>
+        <button class="day-share" id="shareDay" type="button" hidden><span class="ds-pics" id="dsPics" aria-hidden="true"></span><span class="ds-txt"><b>Выложить день</b><small>Все блюда и калории одной публикацией в ленту</small></span><svg aria-hidden="true"><use href="#i-share"/></svg></button>
         <div class="empty" id="mealsEmpty">
           <p class="empty-title">Пока пусто</p>
           <p class="sub">Нажмите на камеру внизу и сфотографируйте тарелку — посчитаем граммы и КБЖУ.</p>
         </div>
       </section>
 
-      <button class="card goal-card" id="goalCard" aria-describedby="gcStep">
-        <span class="gc-top"><span class="gc-text"><b id="gcTitle"></b><small id="gcSub"></small></span><span class="gc-weigh" id="gcWeigh" role="button" tabindex="0" aria-label="Записать вес"><svg class="gc-wico" aria-hidden="true"><use href="#i-scales"/></svg><small>Вес</small></span></span>
-        <span class="gc-bar" id="gcBar" hidden><i id="gcFill"></i></span>
-        <span class="gc-step"><small id="gcLevel"></small><b id="gcStep"></b><span class="gc-dots" id="gcDots" aria-hidden="true"></span></span>
-      </button>
-
-      <section class="card adv" id="advToday" aria-live="polite"></section>
     </main>
 
     <section class="tab" id="tab-activity" hidden aria-labelledby="actTitle">
@@ -222,6 +229,7 @@
         <input type="file" id="avatarInput" accept="image/*" class="sr-only">
         <input class="name-input" id="nameInput" maxlength="30" placeholder="Ваше имя" aria-label="Имя" autocomplete="given-name">
         <p class="prof-handle" id="profHandle" hidden></p>
+        <div id="profFlame"></div>
         <div class="prof-stats" id="profStats" hidden></div>
       </div>
 
@@ -469,7 +477,25 @@
           <label class="field"><span class="field-label">Вес-цель, кг</span><input class="input" type="number" inputmode="decimal" id="gsTarget" min="30" max="300" step="0.1"></label>
         </div>
         <button class="btn btn-primary btn-block" id="gsSave">Сохранить цель</button>
+        <h3 class="h3 kz-h">Кайдзен: к цели маленькими шагами</h3>
+        <p class="sub">Одна привычка за раз. Держите её 5 дней из 7 — откроется следующая.</p>
+        <ol class="kz-list" id="kzList"></ol>
       </div>
+    </section>
+  </div>
+
+  <div class="sheet-wrap" id="flameSheet" hidden>
+    <div class="scrim" data-close></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="flameTitle">
+      <div class="sheet-head"><h2 class="h2" id="flameTitle">Ваш огонёк</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body" id="flameBody"></div>
+    </section>
+  </div>
+
+  <div class="sheet-wrap hello-wrap" id="helloSheet" hidden>
+    <section class="sheet hello" role="dialog" aria-modal="true" aria-label="Ваша серия" data-close>
+      <div id="helloBody"></div>
+      <button class="btn btn-primary btn-block" id="helloGo" data-close>Поехали</button>
     </section>
   </div>
 
@@ -757,6 +783,8 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/calc.js"></script>
+  <script src="/orb.js"></script>
+  <script src="/flame.js"></script>
   <script src="/app.js"></script>
   <script src="/social.js"></script>
   <script src="/share.js"></script>
