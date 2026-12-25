@@ -1454,7 +1454,7 @@ async function staticFile(file) {
    Такой адрес не меняется, пока не поменялся сам файл, — браузер и service worker берут его с телефона
    без единого запроса к серверу. По сети при запуске идёт только сама страница. */
 const INDEX = join(ROOT, 'index.html');
-const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'orb.js', 'flame.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
+const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'orb.js', 'liquid.js', 'flame.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
 async function versionAssets(html) {
   for (const a of SHELL_ASSETS) {
     let f; try { f = await staticFile(join(ROOT, a)); } catch { continue; }

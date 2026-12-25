@@ -2297,8 +2297,6 @@ img { outline: 1px solid oklch(0% 0 0 / 0.08); outline-offset: -1px; }
 .macros { gap: 10px; margin: 10px 0; }
 .macro { display: block; justify-items: stretch; text-align: left; padding: 14px; } .macro-name { font-size: var(--text-sm); font-weight: 400; color: var(--color-muted); }
 .macro-val { margin: 2px 0 0; } .macro-val b { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
-.macro-bar { display: block; height: 4px; margin-top: 10px; border-radius: 2px; background: var(--color-paper-2); overflow: hidden; }
-.macro-bar i { display: block; height: 100%; border-radius: inherit; background: var(--color-ink); transform-origin: 0 0; transform: scaleX(0); transition: transform var(--dur-slow) var(--ease-out); }
 .meals { margin: 22px 0 10px; } .meals-head { padding-inline: 4px; min-height: 44px; margin-bottom: 4px; }
 .meal-list { gap: 0; padding: 4px 16px; border-radius: var(--radius-card); background: var(--color-card); } .meal-list:empty { display: none; }
 .meal-list li + li { border-top: 1px solid var(--color-rule); }
@@ -2365,18 +2363,11 @@ img { outline: 1px solid oklch(0% 0 0 / 0.08); outline-offset: -1px; }
 .kz-list li + li::before { content: ""; position: absolute; left: 14px; top: -9px; height: 18px; width: 2px; background: var(--color-rule); } .kz-list i { position: relative; z-index: 1; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px; background: var(--color-paper-2); } .kz-list i svg { width: 16px; height: 16px; }
 .kz-list .now { color: var(--color-ink); font-weight: 500; } .kz-list .now i { background: var(--color-primary); color: var(--color-on-primary); } .kz-list .done i { background: var(--color-primary-soft); color: var(--color-primary-soft-ink); } .kz-list em { font-style: normal; font-size: var(--text-sm); color: var(--color-primary); }
 
-/* ---------- живой шар и полосы БЖУ ---------- */
+/* ---------- живой шар и шарики БЖУ с жидкостью ---------- */
 .cal-card { padding: 14px 12px 14px 20px; } .orb { width: 144px; height: 144px; flex: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .macro[data-m="p"] { --c: var(--color-protein); } .macro[data-m="f"] { --c: var(--color-fat); } .macro[data-m="c"] { --c: var(--color-carb); }
 .macro { background: color-mix(in oklch, var(--c) 9%, var(--color-card)); padding: 14px 12px; }
 .macro-name { display: flex; align-items: center; gap: 6px; color: var(--color-ink-2); } .macro-name::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-.macro-bar { position: relative; height: 14px; margin-top: 9px; border-radius: 7px; background: color-mix(in oklch, var(--c) 20%, var(--color-card)); }
-.macro-bar i { position: relative; width: var(--fill, 0%); min-width: 14px; transform: none; overflow: hidden; border-radius: 7px; background: var(--c); transition: width 1s var(--ease-out); }
-.macro.zero .macro-bar i { min-width: 0; }
-.macro-bar i::before, .macro-bar i::after { content: ""; position: absolute; top: 0; left: -48px; width: calc(100% + 96px); height: 100%; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='14' viewBox='0 0 48 14'%3E%3Cpath d='M0 7C8 1 16 1 24 7S40 13 48 7V14H0Z' fill='%23fff'/%3E%3C/svg%3E") 0 0 / 48px 14px repeat-x; opacity: 0.26; animation: liquid 3.4s linear infinite; }
-.macro-bar i::after { opacity: 0.2; animation-duration: 5.3s; animation-direction: reverse; top: 2px; }
-@keyframes liquid { to { transform: translateX(48px); } }
-.macro.full .macro-bar { animation: fullglow 2.4s ease-in-out infinite; } @keyframes fullglow { 50% { box-shadow: 0 0 0 4px color-mix(in oklch, var(--c) 22%, transparent); } }
 .macro-left { margin: 7px 0 0; font-size: 12px; color: var(--color-ink-2); }
 .fly-bit { position: fixed; z-index: 30; width: 10px; height: 10px; border-radius: 50%; background: var(--orb-b); pointer-events: none; } .fly-bit:nth-of-type(3n) { background: var(--orb-c); }
 
@@ -2415,7 +2406,12 @@ img { outline: 1px solid oklch(0% 0 0 / 0.08); outline-offset: -1px; }
 .tabbtn svg { transition: transform 0.4s cubic-bezier(.2, 1.8, .4, 1); } .tabbtn:active svg { transform: scale(0.8); } .tabbtn[aria-current="page"] svg { transform: translateY(-2px); }
 .day-n { transition: background-color var(--dur-med) var(--ease-out), transform 0.35s cubic-bezier(.2, 1.8, .4, 1); } .day:active .day-n { transform: scale(0.84); }
 @media (max-width: 360px) { .goal-title { font-size: 22px; } .kz-go { padding: 0 11px; gap: 4px; } .orb { width: 120px; height: 120px; } .goal-box { padding-inline: 16px; } .kz { gap: 9px; } .hl-fire { width: 150px; height: 170px; } }
-@media (prefers-reduced-motion: reduce) { .goal-path u::after, .goal-path s, .macro-bar i::before, .macro-bar i::after, .macro.full .macro-bar, .fl-big, .fl-track i, .hl-fire, .hl-fire::before, .hl-num, .hl-say, .hl-next, .hl-goal, #helloGo, .first-in #tab-today > *, .kz.just .kz-ring, .streak-chip.flare #streakFire .hf-flame { animation: none; } .macro-bar i, .goal-path i, .goal-path u, .kz-ring #kzRing { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .goal-path u::after, .goal-path s, .fl-big, .fl-track i, .hl-fire, .hl-fire::before, .hl-num, .hl-say, .hl-next, .hl-goal, #helloGo, .first-in #tab-today > *, .kz.just .kz-ring, .streak-chip.flare #streakFire .hf-flame { animation: none; } .goal-path i, .goal-path u, .kz-ring #kzRing { transition: none; } }
 .btn-block { width: 100%; } .hello .grabber { display: none; }
 .kz-go { width: 48px; height: 48px; padding: 0; justify-content: center; } .kz-go svg { width: 22px; height: 22px; } .gc-dots em { white-space: nowrap; }
 .macro-name::before { flex: none; } @media (max-width: 360px) { .macro-name { font-size: 13px; gap: 4px; } .macro-name::before { width: 6px; height: 6px; } .macro { padding-inline: 10px; } .kz-go { padding: 0; } }
+/* шарики БЖУ (liquid.js) */
+.macro { text-align: center; padding: 12px 8px 14px; -webkit-tap-highlight-color: transparent; } .macro-name { justify-content: center; } .macro-name::before { content: none; }
+.ball { display: block; width: 100%; max-width: 88px; aspect-ratio: 1; margin: 2px auto 6px; transition: transform 0.35s cubic-bezier(.2, 1.7, .4, 1); } .macro:active .ball { transform: scale(0.94); }
+.macro-left { margin-top: 2px; }
+@media (max-width: 360px) { .macro { padding: 10px 6px 12px; } .ball { max-width: 74px; } }

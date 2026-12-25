@@ -206,7 +206,7 @@
       const card = document.querySelector(`.macro[data-m="${m}"]`);
       card.querySelector('.macro-val').innerHTML = `<b>${r0(t[m])}</b> / ${goal}`;
       const fr = goal ? t[m] / goal : 0, d = r0(goal - t[m]);
-      card.style.setProperty('--fill', `${(Math.min(1, fr) * 100).toFixed(1)}%`); card.classList.toggle('zero', fr < 0.01); card.classList.toggle('full', fr >= 0.95);
+      window.HFLiquid?.set(card.querySelector('.ball'), fr);
       card.querySelector('.macro-left').textContent = d > 0 ? `ещё ${d} г` : d < 0 ? `+${-d} г` : 'ровно норма';
     }
   }
@@ -276,7 +276,7 @@
       p.animate([{ transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 }, { transform: `translate(calc(-50% + ${dx * 0.35 + side}px), calc(-50% + ${dy * 0.45}px)) scale(1.3)`, opacity: 1, offset: 0.45 }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.3)`, opacity: 0.9 }],
         { duration: 760 + (i * 53) % 260, delay: i * 28, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'both' }).finished.then(() => p.remove(), () => p.remove());
     }
-    setTimeout(() => window.HFOrb?.burst(), 860);
+    setTimeout(() => { window.HFOrb?.burst(); window.HFLiquid?.splash(); }, 860);
     return true;
   }
   function renderMeals() {
