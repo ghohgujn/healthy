@@ -380,6 +380,10 @@
               <div class="chips" id="qOptions"></div>
             </div>
             <div class="refine-chips" id="refineChips" role="group" aria-label="Быстрые уточнения"></div>
+          <div class="portion" role="radiogroup" aria-labelledby="portionLbl">
+            <span class="field-label" id="portionLbl">Съели</span>
+            <div class="seg portion-seg" id="portion"></div>
+          </div>
             <div class="refine-box" id="refineBox">
               <input class="refine-input" id="caption" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="Или словами: 2 котлеты" aria-label="Уточнить словами">
               <button class="refine-mic" id="captionMic" type="button" aria-label="Надиктовать"><svg><use href="#i-mic"/></svg></button>
@@ -396,11 +400,6 @@
               <input class="input" id="addItemInput" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="Например: хлеб 2 куска, соус 20 г" aria-label="Что добавить">
               <button class="btn btn-primary btn-sm" id="addItemGo" type="submit">Добавить</button>
             </form>
-          </div>
-
-          <div class="portion" role="radiogroup" aria-labelledby="portionLbl">
-            <span class="field-label" id="portionLbl">Съели</span>
-            <div class="seg portion-seg" id="portion"></div>
           </div>
 
           <p class="conf-note" id="confNote" hidden><svg aria-hidden="true"><use href="#i-alert"/></svg>Нейросеть не уверена — проверьте граммы</p>

@@ -2095,7 +2095,7 @@ html.no-select { overscroll-behavior: none; }
 .rc-note { margin: 0; font-size: var(--text-xs); color: var(--color-muted); }
 .refine-chips.soon .rc-note { color: var(--color-ink); font-weight: 600; }
 .refine-go[hidden], .refine-box[hidden] { display: none; }
-#mealResult.busy .quick { pointer-events: none; opacity: 0.6; }
+#mealResult.busy .quick, #mealResult.busy .add-item, #mealResult.busy .portion { pointer-events: none; opacity: 0.6; }
 
 /* порция, масло, объём — один ряд на всю ширину; подсказки под блюдо — тоже в один ряд, лишнее прокручивается */
 .quick .rc-row { grid-template-columns: 1fr; gap: 5px; }
@@ -2105,14 +2105,33 @@ html.no-select { overscroll-behavior: none; }
 .quick .rc-seg .rc-chips { display: grid; grid-auto-flow: column; grid-auto-columns: auto; justify-content: stretch; gap: 3px; margin: 0; padding: 3px; border-radius: 14px; background: var(--color-card); overflow: hidden; }
 .quick .rc-seg .rc-chips button { min-height: 40px; padding: 0 6px; border: 0; border-radius: 11px; background: transparent; }
 .quick .rc-seg .rc-chips button.used { background: var(--color-primary); }
+/* порядок строк: вопрос, сколько было на тарелке, сколько съели, остальное, свои слова */
+.quick { grid-template-columns: minmax(0, 1fr); }
+.quick .refine-chips { display: contents; }
+.quick .rc-row { order: 3; min-width: 0; } .quick .rc-row:has([data-scale]) { order: 1; } .quick .portion { order: 2; } .quick .rc-note { order: 4; border: 0; padding: 0; } .quick .refine-box { order: 5; }
+.quick .portion { display: grid; gap: 5px; margin: 0; }
+.quick .portion .field-label { padding: 0 2px; font-size: 12px; font-weight: 700; color: var(--color-muted); }
+.quick .portion-seg { padding: 3px; gap: 3px; border-radius: 14px; background: var(--color-card); }
+.quick .portion-seg button { min-height: 40px; border-radius: 11px; box-shadow: none; color: var(--color-ink-2); }
+.quick .portion-seg button[aria-checked="true"] { background: var(--color-primary); color: var(--color-on-primary); }
+.quick .rc-seg .rc-chips { grid-auto-columns: minmax(0, 1fr); }
+.quick .rc-seg .rc-chips button { padding: 0 2px; min-width: 0; }
+.quick .q-text i, .quick .rc-lbl i, .quick .rc-note i { font-style: normal; color: var(--color-primary); opacity: 1; }
+.quick .refine-input::placeholder { color: var(--color-muted); opacity: 1; }
+.dish-chip[aria-pressed="true"] b, .btn-save b { opacity: 1; }
+@media (max-width: 360px) {
+  .mr-head, .hero { flex-wrap: wrap; } .hero-mac { flex: 1 1 100%; max-width: none; }
+  .quick .rc-seg .rc-chips button, .quick .portion-seg button { font-size: 13px; }
+}
+@media (max-height: 700px) { .sheet:has(#mealResult:not([hidden])) .sheet-photo:has(img[src]) { height: 88px; } }
 /* результат важнее фото: снимок сжимается, как только всё посчитано */
 .sheet-photo { transition: height 420ms cubic-bezier(.3, .9, .3, 1); }
-.sheet:has(#mealResult:not([hidden])) .sheet-photo:has(img[src]) { height: clamp(96px, 17dvh, 150px); }
+@media (min-height: 701px) { .sheet:has(#mealResult:not([hidden])) .sheet-photo:has(img[src]) { height: clamp(96px, 17dvh, 150px); } }
 .btn-save.two { flex-direction: column; justify-content: center; gap: 1px; line-height: 1.15; }
 .btn-save.two b { font-size: var(--text-sm); }
 
 /* несколько блюд за один приём */
-.dish-bar { display: flex; gap: 8px; margin: 0 calc(var(--space-lg) * -1) var(--space-md); padding: 2px var(--space-lg); overflow-x: auto; scrollbar-width: none; }
+.dish-bar { position: relative; display: flex; gap: 8px; margin: 0 calc(var(--space-lg) * -1) var(--space-md); padding: 2px var(--space-lg); overflow-x: auto; scrollbar-width: none; }
 .dish-bar[hidden] { display: none; }
 .dish-bar::-webkit-scrollbar { display: none; }
 .dish-chip { flex: none; display: grid; gap: 1px; justify-items: start; min-height: 52px; max-width: 170px; padding: 7px 14px; border: 1px solid var(--color-rule); border-radius: 16px; background: var(--color-card); color: var(--color-ink); font: inherit; text-align: left; transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
