@@ -17,7 +17,7 @@
       const meals = (Array.isArray(v.meals) ? v.meals : []).filter(m => m && Array.isArray(m.items)).map(m => ({
         id: String(m.id || Math.random().toString(36).slice(2)), time: +m.time || Date.parse(k), type: String(m.type || 'Приём пищи'),
         name: String(m.name || 'Блюдо'), thumb: typeof m.thumb === 'string' && m.thumb.startsWith('data:image/') ? m.thumb : '', ...(m.th ? { th: 1 } : {}),
-        model: String(m.model || ''), portion: Math.max(0.1, Math.min(1, +m.portion || 1)), ...(+m.upd > 0 ? { upd: +m.upd } : {}),
+        model: String(m.model || ''), portion: Math.max(0.1, Math.min(1, +m.portion || 1)), ...(+m.upd > 0 ? { upd: +m.upd } : {}), ...(m.grp ? { grp: String(m.grp).slice(0, 24) } : {}),
         items: m.items.map(i => ({
           name: String(i.name || 'Продукт'), role: ['food', 'drink', 'sauce'].includes(i.role) ? i.role : 'food',
           fat: ['none', 'light', 'heavy', 'included'].includes(i.fat) ? i.fat : 'none',
@@ -308,7 +308,7 @@
     { title: 'Держать всё вместе: еда, вода, норма', done: k => KAIZEN[1].done(k) && KAIZEN[2].done(k) && KAIZEN[4].done(k) },
   ];
   // без побочных эффектов: day(k) создал бы пустые дни в дневнике
-  function statsOf(k) { if (!db.days[k]) return { kcal: 0, p: 0, f: 0, c: 0, meals: 0, goal: db.settings.goal }; const t = dayTotals(k); return { ...t, meals: db.days[k].meals.length, goal: db.settings.goal + actKcal(k) }; }
+  function statsOf(k) { if (!db.days[k]) return { kcal: 0, p: 0, f: 0, c: 0, meals: 0, goal: db.settings.goal }; const t = dayTotals(k); return { ...t, meals: new Set(db.days[k].meals.map(m => m.grp || m.id)).size, goal: db.settings.goal + actKcal(k) }; }
   const lastDays = n => { const now = new Date(); return Array.from({ length: n }, (_, i) => keyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (n - 1 - i)))); };
   function kaizen() {
     const z = db.settings.kaizen ||= { level: 0, since: '' };   // первая ступень засчитывает и прошлые дни — первые «победы» видны сразу
@@ -399,7 +399,7 @@
       }
     }
     el.hidden = true; el.style.zIndex = ''; if (!stack.length) document.body.style.overflow = ''; setInert();
-    if (el === sheet) abortAnalysis();
+    if (el === sheet) { abortAnalysis(); clearTimeout(rerunT); offerRestore(); }
     back?.focus?.();
   }
   // закрыть все окна, кроме разбора блюда и камеры (их состояние жалко терять)
@@ -566,10 +566,48 @@
 
   /* ---------- analysis ---------- */
   const sheet = $('#mealSheet');
-  let draft = null, inflight = null, reqSeq = 0;
+  let draft = null, inflight = null, reqSeq = 0, rerunT = 0;
+  /* Несколько блюд за один приём пищи. Каждое блюдо — свой draft (фото, продукты, «съели», уточнения),
+     table — все блюда этого приёма, draft — то, что открыто сейчас. В дневник они ложатся отдельными записями
+     с общим grp: калории, доля съеденного и удаление у каждого свои, а приём пищи — один. */
+  let table = [];
+  const ready = () => table.filter(d => d.items.length);
+  function showDish(d) {
+    draft = d; clearTimeout(rerunT);
+    if (d.thumb) $('#mealPhoto').src = d.thumb; else $('#mealPhoto').removeAttribute('src');
+    $('#photoSrc').querySelector('span').textContent = d.source === 'voice' ? 'Записано голосом' : 'Записано текстом';
+    $('#photoSrc').querySelector('use').setAttribute('href', d.source === 'voice' ? '#i-mic' : '#i-pen');
+    $('#retakeBtn').lastChild.textContent = d.image ? 'Переснять' : 'Изменить описание';
+    $('#caption').value = d.words || '';
+  }
+  // выбросить открытое блюдо (отменили, не распозналось, удалили); true — есть другие, показали соседнее
+  function leaveDish() {
+    abortAnalysis();
+    const i = table.indexOf(draft); if (i >= 0) table.splice(i, 1);
+    const next = table[Math.min(Math.max(i, 0), table.length - 1)]; if (!next) return false;
+    showDish(next); sheetMode(false); renderDraft(); showState('result'); return true;
+  }
+  // окно закрыли, не сохранив, — посчитанное не теряется
+  function offerRestore() {
+    if (!draft || draft.editing || !ready().length) return;
+    const d = draft, t = table;
+    toast('Блюдо не сохранено', 'Вернуть', () => { table = t; const x = d.items.length ? d : ready()[0]; table = ready(); showDish(x); sheetMode(false); renderDraft(); showState('result'); $('#mealResult').classList.remove('busy'); openDialog(sheet, '#saveMeal'); }, 6000);
+  }
+  function renderDishBar() {
+    const bar = $('#dishBar'); bar.hidden = table.length < 2 || draft.editing;
+    if (bar.hidden) { bar.innerHTML = ''; return; }
+    bar.innerHTML = table.map((d, i) => `<button type="button" class="dish-chip" data-i="${i}" aria-pressed="${d === draft}"><span>${esc(dishName(d))}</span><b>${r0(mealTotals(d.items).kcal)}</b></button>`).join('');
+    bar.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+      if ($('#mealResult').classList.contains('busy') || table[+b.dataset.i] === draft) return;
+      showDish(table[+b.dataset.i]); sheetMode(false); renderDraft();
+    });
+    bar.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  const dishName = d => d.dish || titleOf(d.items);
 
   function sheetMode(editing) {
-    $('#refine').hidden = editing; $('#refine').open = false; $('#deleteMeal').hidden = !editing;
+    $('#refineBox').hidden = editing; $('#addDishBtn').hidden = editing; $('#deleteMeal').hidden = !editing && table.length < 2;
+    $('#deleteMeal').setAttribute('aria-label', editing ? 'Удалить приём пищи' : 'Убрать это блюдо');
     $('#saveLbl').textContent = editing ? 'Сохранить' : 'Добавить';
     $('#whenPick').hidden = true; $('#mealWhen').setAttribute('aria-expanded', 'false');
     $('#addItemForm').hidden = true; $('#addItemBtn').hidden = false;
@@ -584,13 +622,11 @@
 
   // фото, текст или голос: без фото нейросеть считает по описанию
   function startAnalysis(image, thumb, text = '', source = 'photo') {
-    draft = { image, thumb, items: [], question: '', options: [], caption: text, editing: false, day: selected, source };
-    $('#caption').value = image ? '' : text; sheetMode(false);
-    $('#reanalyze').classList.toggle('ready', !image && !!text); 
-    if (thumb) $('#mealPhoto').src = thumb; else $('#mealPhoto').removeAttribute('src');
-    $('#photoSrc').querySelector('span').textContent = source === 'voice' ? 'Записано голосом' : 'Записано текстом';
-    $('#photoSrc').querySelector('use').setAttribute('href', source === 'voice' ? '#i-mic' : '#i-pen');
-    $('#retakeBtn').lastChild.textContent = image ? 'Переснять' : 'Изменить описание';
+    // окно с уже посчитанным блюдом открыто под камерой — значит, это ещё одно блюдо того же приёма
+    const more = !sheet.hidden && draft && !draft.editing && ready().length > 0, first = more ? table[0] : null;
+    table = more ? ready() : [];
+    const d = { image, thumb, items: [], question: '', options: [], caption: text, editing: false, day: first?.day || selected, time: first?.time, type: first?.type, source };
+    table.push(d); showDish(d); sheetMode(false);
     openDialog(sheet, '#cancelAnalyze');
     analyze();
   }
@@ -635,7 +671,10 @@
     if (!d.image) $('#thinkQuote').textContent = `«${(d.caption || '').slice(0, 160)}${(d.caption || '').length > 160 ? '…' : ''}»`;
     // пересчёт с уточнениями: результат остаётся на экране, поверх — мягкое «пересчитываю», без прыжка на экран загрузки
     const rerun = d.items.length > 0 && !$('#mealResult').hidden;
-    if (rerun) { $('#mealResult').classList.add('busy'); $('#saveMeal').disabled = true; $('#refine').open = false; }
+    // при пересчёте граммы, которые человек поправил сам, и добавленное вручную не теряются
+    const mine = rerun ? d.items.filter(i => i.own) : [], full = i => Math.round(i.g0 || i.grams / (d.portion || 1));
+    const weights = mine.length ? `Вес точно: ${mine.map(i => `${i.name} ${full(i)} г`).join(', ')}`.slice(0, 180) : '';
+    if (rerun) { $('#mealResult').classList.add('busy'); $('#saveMeal').disabled = true; }
     else {
       showState('loading');
       // полоса ожидания: быстро до ~60% за 8 с, дальше медленно — честно показывает, что работа идёт
@@ -649,7 +688,7 @@
         await new Promise((res, rej) => { const t = setTimeout(res, 1400); ctrl.signal.addEventListener('abort', () => { clearTimeout(t); rej(Object.assign(new Error(), { name: 'AbortError' })); }); });
         data = JSON.parse(JSON.stringify(DEMO));
       } else {
-        const body = JSON.stringify({ image: d.image, caption: d.caption, model: db.settings.model, history: portionHistory(), plate: +db.settings.plate || 0 });
+        const body = JSON.stringify({ image: d.image, caption: [d.caption, weights].filter(Boolean).join('. '), model: db.settings.model, history: portionHistory(), plate: +db.settings.plate || 0, only: d.only || '' });
         // Мобильный интернет рвёт отправку фото («Load failed» в Safari, «Failed to fetch» в Chrome) — это не ответ сервера.
         // Повторяем сами до 2 раз с паузой, пока не вышло время: человек не должен нажимать «Повторить».
         let r;
@@ -667,9 +706,32 @@
       }
       if (my !== reqSeq || d !== draft) return; // stale response
       if (!data.items || !data.items.length) throw new Error(d.image ? 'Не вижу еды на фото. Сфотографируйте тарелку сверху, целиком.' : 'Не нашёл еды в описании. Напишите блюда и примерное количество.');
+      const same = (a, b) => a.name.trim().toLowerCase() === b.name.trim().toLowerCase();
       for (const it of data.items) it.ai_g = it.grams;   // исходная оценка ИИ: по ней видно, насколько человек её поправил
       $('#mealResult').classList.remove('busy');
-      Object.assign(d, { items: data.items, portion: 1, scale: 1, ai: JSON.parse(JSON.stringify(data.items)), question: data.question || '', options: data.options || [], model: data.model, confidence: data.confidence });
+      const got = { ai: JSON.parse(JSON.stringify(data.items)), model: data.model, confidence: data.confidence };
+      if (rerun) {
+        const p = d.portion || 1;
+        for (const m of mine) {
+          const t = data.items.find(i => same(i, m));
+          if (t) Object.assign(t, { grams: full(m), ai_g: m.ai_g, own: true });
+          else if (m.add) data.items.push({ ...m, grams: full(m) });
+        }
+        for (const it of data.items) { it.g0 = it.grams; it.grams = Math.round(it.grams * p); }
+        Object.assign(d, got, { items: data.items, question: d.asked ? '' : data.question || '', options: data.options || [] });
+      } else {
+        // на фото или в рассказе несколько блюд — раскладываем каждое отдельно
+        const groups = new Map();
+        for (const it of data.items) { const k = String(it.dish || '').trim() || 'Блюдо', id = k.toLowerCase(); if (!groups.has(id)) groups.set(id, { dish: k, items: [] }); groups.get(id).items.push(it); }
+        const list = [...groups.values()], about = String(data.about || '').trim().toLowerCase();
+        const q = groups.get(about) || list.slice().sort((a, b) => mealTotals(b.items).kcal - mealTotals(a.items).kcal)[0];
+        const made = list.map((g, i) => Object.assign(i ? { ...d } : d, got, { items: g.items, dish: g.dish === 'Блюдо' ? '' : g.dish, portion: 1, scale: 1, hints: {}, ai: got.ai.filter(x => (String(x.dish || '').trim() || 'Блюдо').toLowerCase() === g.dish.toLowerCase()),
+          only: list.length > 1 ? g.dish : '', question: g === q ? data.question || '' : '', options: g === q ? data.options || [] : [] }));
+        for (const it of data.items) delete it.dish;
+        table.splice(table.indexOf(d) + 1, 0, ...made.slice(1));
+        if (list.length > 1) toast(`Нашёл ${list.length} ${list.length < 5 ? 'блюда' : 'блюд'} — посчитал каждое отдельно`, null, null, 3500);
+        sheetMode(false);
+      }
       renderDraft(); showState('result'); if (rerun) toast('Пересчитано с уточнениями'); else $('#saveMeal').focus({ preventScroll: true });
     } catch (err) {
       if (my !== reqSeq || d !== draft) return;
@@ -679,29 +741,39 @@
         fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', keepalive: true,
           body: JSON.stringify({ where: 'analyze', msg: `${timedOut ? 'timeout' : err.net ? 'network' : 'http ' + (err.status || '?')} ${Math.round(performance.now() - t0)}ms ${d.image ? Math.round(d.image.length * 0.75 / 1024) + 'KB' : 'text'} online=${navigator.onLine} ${String(err.message || '').slice(0, 120)}` }) });
       } catch {}
-      if (rerun) { $('#mealResult').classList.remove('busy'); $('#saveMeal').disabled = !d.items.length; toast(timedOut ? 'Нейросеть не успела — оставили прежний расчёт' : err.message || 'Не получилось пересчитать'); return; }
+      if (rerun) { $('#mealResult').classList.remove('busy'); $('#saveMeal').disabled = false; toast(timedOut ? 'Нейросеть не успела — оставили прежний расчёт' : err.message || 'Не получилось пересчитать'); return; }
       $('#mealErrorText').textContent = timedOut ? 'Нейросеть отвечает слишком долго. Попробуйте ещё раз или переснимите.'
         : navigator.onLine === false ? 'Нет интернета. Проверьте подключение.'
         : err.net ? 'Связь со смартфона обрывается. Попробуйте ещё раз — фото уже готово.' : err.message;
       showState('error'); $('#retryBtn').focus();
     } finally { clearTimeout(timer); slow.clear(); if (inflight === ctrl) inflight = null; }
   }
-  $('#cancelAnalyze').onclick = () => closeDialog(sheet);
-  $('#manualBtn').onclick = () => { const d = draft; closeDialog(sheet); openTextEntry('text', d?.image ? '' : d?.caption || ''); };
+  $('#cancelAnalyze').onclick = () => { if (!leaveDish()) closeDialog(sheet); };
+  $('#manualBtn').onclick = () => { const d = draft; if (!leaveDish()) closeDialog(sheet); openTextEntry('text', d?.image ? '' : d?.caption || ''); };
   $('#retryBtn').onclick = analyze;
-  $('#retakeBtn').onclick = () => { const d = draft; closeDialog(sheet); if (d.image) openCamera(); else openTextEntry(d.source, d.caption); };
+  $('#retakeBtn').onclick = () => { const d = draft; if (!leaveDish()) closeDialog(sheet); if (d.image) openCamera(); else openTextEntry(d.source, d.caption); };
   $('#reanalyze').onclick = () => {
     const v = $('#caption').value.trim();
     if (!draft.image && !v) { $('#caption').focus(); return; }
-    draft.caption = v; analyze();
+    clearTimeout(rerunT); draft.words = v; draft.caption = noteOf(draft); analyze();
   };
+  $('#addDishBtn').onclick = () => { clearTimeout(rerunT); openCamera(); };
+  $('#camWords').onclick = () => { closeCamera(); openVoice(); };
+  // всё, что человек уточнил: исходное описание, ответ на вопрос, подсказки кнопками и свои слова
+  const noteOf = d => [d.image ? '' : d.base ??= d.caption, d.asked, Object.values(d.hints || {}).filter(Boolean).join(', '), d.words].filter(Boolean).join('. ').slice(0, 420);
+  // нажали подсказку — пересчёт начнётся сам; пауза собирает несколько нажатий подряд в один запрос
+  function queueRerun() {
+    clearTimeout(rerunT); const d = draft;
+    $('#refineChips').classList.add('soon');
+    rerunT = setTimeout(() => { $('#refineChips').classList.remove('soon'); if (d !== draft || sheet.hidden) return; d.words = $('#caption').value.trim(); d.caption = noteOf(d); analyze(); }, 1100);
+  }
   /* ---------- умные уточнения под блюдо ----------
      Раньше: 6 одинаковых подсказок для любого блюда в прокрутке, и каждая требовала пересчёта нейросетью.
      Теперь группы под то, что на тарелке, выбор — одним тапом, внутри группы — один вариант:
      • сразу, без нейросети: порция (×0,75 / ×1,3 / ×1,6), масло, без хлеба/соуса, объём напитка;
      • подсказкой для пересчёта: на воде/молоке, как приготовлено, заправка, сахар, домашнее/кафе. */
   const RX = {
-    porridge: /каш|гречк|рис\b|рисов|овсян|пшен|манн|перлов|булгур|киноа|кускус/i,
+    porridge: /каш|овсян|пшён|пшен|манн/i,
     meat: /мяс|куриц|курин|котлет|свинин|говядин|индейк|стейк|шашлык|фарш|тефтел|рыб|лосос|сёмг|семг|треск|минтай|филе|бедр|крыл|голен|грудк/i,
     salad: /салат|оливье|винегрет|цезарь|шуба/i,
     hot: /кофе|капучино|латте|американо|чай\b|чай |какао|раф/i,
@@ -712,28 +784,37 @@
     { id: 'porr', lbl: 'Каша', test: n => RX.porridge.test(n), opts: ['на воде', 'на молоке'] },
     { id: 'cook', lbl: 'Приготовлено', test: n => RX.meat.test(n), opts: ['жареное', 'варёное', 'на гриле', 'запечённое'] },
     { id: 'dress', lbl: 'Заправка', test: n => RX.salad.test(n), opts: ['с майонезом', 'со сметаной', 'с маслом', 'без заправки'] },
-    { id: 'sugar', lbl: 'Сахар', test: n => RX.hot.test(n), opts: ['без сахара', '1 ложка сахара', '2 ложки сахара'] },
+    { id: 'sugar', lbl: 'Сахар', extra: true, test: n => RX.hot.test(n), opts: ['без сахара', '1 ложка сахара', '2 ложки сахара'] },
     { id: 'milk', lbl: 'Молоко', test: n => RX.hot.test(n), opts: ['без молока', 'с молоком', 'на растительном'] },
-    { id: 'dumpl', lbl: 'Подача', test: n => RX.dumpl.test(n), opts: ['со сметаной', 'с маслом', 'без всего'] },
-    { id: 'where', lbl: 'Где', test: () => true, opts: ['домашнее', 'из кафе', 'фастфуд'] },
+    { id: 'dumpl', lbl: 'Подача', extra: true, test: n => RX.dumpl.test(n), opts: ['со сметаной', 'с маслом', 'без всего'] },
   ];
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const SCALE = [[0.75, 'меньше'], [1, 'как есть'], [1.3, 'больше'], [1.6, 'намного больше']];
+  const SCALE = [[0.75, 'меньше'], [1, 'как есть'], [1.3, 'больше'], [1.6, 'ещё больше']];
   const FAT_OPTS = [['none', 'без масла'], ['light', 'немного'], ['heavy', 'много']];
   const DRINK_ML = [200, 330, 500];
-  const capNoHints = () => { let v = $('#caption').value; for (const h of HINTS) for (const o of h.opts) v = v.replace(new RegExp(`(^|,\\s*)${o}(?=,|$)`, 'i'), ''); return v.replace(/^[,\s]+|[,\s]+$/g, '').replace(/,\s*,/g, ','); };
+  // добавки с известным весом: сахар, сметана, масло — считаем сразу, без нейросети
+  const EXTRA = {
+    '1 ложка сахара': { name: 'Сахар', grams: 5, kcal_100: 399, p_100: 0, f_100: 0, c_100: 99.8 },
+    '2 ложки сахара': { name: 'Сахар', grams: 10, kcal_100: 399, p_100: 0, f_100: 0, c_100: 99.8 },
+    'со сметаной': { name: 'Сметана 15%', grams: 30, kcal_100: 162, p_100: 2.6, f_100: 15, c_100: 3 },
+    'с маслом': { name: 'Масло сливочное', grams: 10, kcal_100: 748, p_100: 0.5, f_100: 82.5, c_100: 0.8 },
+  };
+  const EXTRA_RX = { sugar: /^сахар/i, dumpl: /^(сметан|масло слив)/i };
   function setHint(h, o) {
     draft.hints ||= {};
+    if (h.extra) {
+      const had = draft.added?.[h.id] === o, p = draft.portion || 1;
+      draft.items = draft.items.filter(i => !EXTRA_RX[h.id].test(i.name));
+      if (!had && EXTRA[o]) { const x = EXTRA[o]; draft.items.push({ ...x, role: 'sauce', fat: 'included', own: true, add: true, ai_g: x.grams, g0: x.grams, grams: Math.round(x.grams * p) }); }
+      (draft.added ||= {})[h.id] = had ? undefined : o;
+      renderDraft(); return;
+    }
     draft.hints[h.id] = draft.hints[h.id] === o ? undefined : o;
-    const extra = Object.values(draft.hints).filter(Boolean);
-    const base = capNoHints();
-    $('#caption').value = [base, ...extra].filter(Boolean).join(', ');
-    $('#reanalyze').classList.toggle('ready', !!$('#caption').value.trim() || !!draft.image);
-    renderChips();
+    renderChips(); queueRerun();
   }
   function scaleAll(f) {
     const cur = draft.scale || 1, k = f / cur;
-    draft.items.forEach(i => { if (i.role === 'drink') return; i.grams = Math.round(i.grams * k); i.g0 = i.grams / (draft.portion || 1); });
+    draft.items.forEach(i => { if (i.role === 'drink') return; i.grams = Math.round(i.grams * k); i.g0 = i.grams / (draft.portion || 1); i.own = true; });
     draft.scale = f; renderDraft(); void $('#items').offsetWidth; $('#items').classList.add('rescale');
   }
   function renderChips() {
@@ -743,35 +824,34 @@
     const oily = foods.filter(i => i.fat !== 'included');
     const drinks = draft.items.filter(i => i.role === 'drink' && !/вода|water/i.test(i.name));
     const bread = draft.items.filter(i => RX.bread.test(i.name)), sauce = draft.items.filter(i => i.role === 'sauce');
-    const row = (lbl, chips, live) => `<div class="rc-row"><span class="rc-lbl">${lbl}${live ? '' : '<i title="Учтём при пересчёте">✦</i>'}</span><div class="rc-chips">${chips}</div></div>`;
+    const row = (lbl, chips, live, seg) => `<div class="rc-row${seg ? ' rc-seg' : ''}"><span class="rc-lbl">${lbl}${live ? '' : '<i aria-hidden="true">✦</i>'}</span><div class="rc-chips">${chips}</div></div>`;
     const chip = (attrs, text, on) => `<button type="button" ${attrs} aria-pressed="${!!on}" class="${on ? 'used' : ''}">${esc(text)}</button>`;
     const rows = [];
-    if (foods.length) rows.push(row('Размер', SCALE.map(([f, l]) => chip(`data-scale="${f}"`, l, Math.abs((draft.scale || 1) - f) < 0.01)).join(''), true));
-    if (oily.length) { const all = oily.every(i => i.fat === oily[0].fat) ? oily[0].fat : ''; rows.push(row('Масло', FAT_OPTS.map(([v, l]) => chip(`data-fatall="${v}"`, l, all === v)).join(''), true)); }
-    if (drinks.length) { const g = drinks.length === 1 ? Math.round(drinks[0].grams) : 0; rows.push(row('Напиток', DRINK_ML.map(ml => chip(`data-ml="${ml}"`, `${ml} мл`, g === ml)).join(''), true)); }
+    if (foods.length) rows.push(row('Порция', SCALE.map(([f, l]) => chip(`data-scale="${f}"`, l, Math.abs((draft.scale || 1) - f) < 0.01)).join(''), true, true));
+    const askFat = draft.question && draft.options?.length && !draft.editing && /масл|жир/i.test(draft.question);   // об этом уже спросила нейросеть — второй раз не спрашиваем
+    if (oily.length && !askFat) { const all = oily.every(i => i.fat === oily[0].fat) ? oily[0].fat : ''; rows.push(row('Масло', FAT_OPTS.map(([v, l]) => chip(`data-fatall="${v}"`, l, all === v)).join(''), true, true)); }
+    if (drinks.length) { const g = drinks.length === 1 ? Math.round(drinks[0].g0 || drinks[0].grams / (draft.portion || 1)) : 0; rows.push(row('Напиток', DRINK_ML.map(ml => chip(`data-ml="${ml}"`, `${ml} мл`, g === ml)).join(''), true, true)); }
     if (bread.length || sauce.length) rows.push(row('Убрать', (bread.length ? chip('data-drop="bread"', 'без хлеба') : '') + (sauce.length ? chip('data-drop="sauce"', 'без соуса') : ''), true));
-    const nLive = rows.length;
-    for (const h of HINTS) if (rows.length < 6 && (h.id === 'where' ? rows.length < 5 : h.test(names))) rows.push(row(h.lbl, h.opts.map(o => chip(`data-hint="${h.id}" data-o="${esc(o)}"`, o, draft.hints?.[h.id] === o)).join(''), false));
-    if (rows.length > nLive) rows.splice(nLive, 0, '<p class="rc-note"><i>✦</i> Это учтём при пересчёте — нажмите «Пересчитать»</p>');
+    if (!draft.editing) {
+      const fit = HINTS.filter(h => h.test(names)).slice(0, 2);
+      for (const h of fit.filter(h => h.extra)) rows.push(row(h.lbl, h.opts.map(o => chip(`data-hint="${h.id}" data-o="${esc(o)}"`, o, draft.added?.[h.id] === o)).join(''), true));
+      const ai = fit.filter(h => !h.extra);
+      for (const h of ai) rows.push(row(h.lbl, h.opts.map(o => chip(`data-hint="${h.id}" data-o="${esc(o)}"`, o, draft.hints?.[h.id] === o)).join(''), false));
+      if (ai.length) rows.push('<p class="rc-note"><i>✦</i> пересчитает нейросеть, около 5 секунд</p>');
+    }
     box.innerHTML = rows.join('');
     box.querySelectorAll('[data-scale]').forEach(b => b.onclick = () => scaleAll(+b.dataset.scale));
     box.querySelectorAll('[data-fatall]').forEach(b => b.onclick = () => { oily.forEach(i => i.fat = b.dataset.fatall); renderDraft(); });
-    box.querySelectorAll('[data-ml]').forEach(b => b.onclick = () => { drinks.forEach(i => { i.grams = +b.dataset.ml; i.g0 = i.grams / (draft.portion || 1); }); renderDraft(); });
+    box.querySelectorAll('[data-ml]').forEach(b => b.onclick = () => { drinks.forEach(i => { i.grams = Math.round(+b.dataset.ml * (draft.portion || 1)); i.g0 = +b.dataset.ml; i.own = true; }); renderDraft(); });
     box.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => {
       const gone = b.dataset.drop === 'bread' ? bread : sauce, before = draft.items.slice();
       draft.items = draft.items.filter(i => !gone.includes(i)); renderDraft();
       toast(b.dataset.drop === 'bread' ? 'Хлеб убран' : 'Соус убран', 'Вернуть', () => { draft.items = before; renderDraft(); });
     });
     box.querySelectorAll('[data-hint]').forEach(b => b.onclick = () => setHint(HINTS.find(h => h.id === b.dataset.hint), b.dataset.o));
-    // кнопка — только когда уточнения ещё не отправлены нейросети
-    const pending = $('#caption').value.trim() !== String(draft.caption || '').trim() ? Object.values(draft.hints || {}).filter(Boolean).length : 0;
-    $('#refineApply').hidden = !pending;
-    const picked = [...box.querySelectorAll('[aria-pressed="true"]')].map(b => b.textContent).filter(t => t !== 'как есть');
-    $('#refineSum').textContent = picked.length ? picked.join(', ') : 'размер, масло, как приготовлено';
-    if (pending) $('#refineApply').textContent = `Пересчитать с уточнениями (${pending})`;
   }
-  $('#refineApply').onclick = () => $('#reanalyze').click();
-  $('#caption').addEventListener('input', () => $('#reanalyze').classList.toggle('ready', !!$('#caption').value.trim()));
+  const goState = () => { $('#reanalyze').hidden = !$('#caption').value.trim(); $('#reanalyze').classList.toggle('ready', !$('#reanalyze').hidden); };
+  $('#caption').addEventListener('input', () => { clearTimeout(rerunT); goState(); });
   $('#caption').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#reanalyze').click(); } });
 
   const FAT_LABEL = { none: 'без масла', light: 'немного масла', heavy: 'много масла' };
@@ -780,12 +860,12 @@
   const titleOf = items => capFirst(items.filter(i => i.role !== 'sauce').map(i => i.name).slice(0, 3).join(', ') || 'Блюдо');
 
   function renderDraft() {
-    $('#mealName').textContent = draft.editing && draft.name ? draft.name : titleOf(draft.items);
+    $('#mealName').textContent = draft.editing && draft.name ? draft.name : dishName(draft);
     renderWhen();
     $('#confNote').hidden = !(draft.confidence === 'low' && !draft.editing);
     renderPortion();
     renderTotals();
-    if (!draft.editing) renderChips();
+    renderChips(); goState();
 
     const q = $('#question');
     q.hidden = !(draft.question && draft.options.length) || draft.editing;
@@ -795,7 +875,7 @@
       draft.options.forEach(o => {
         const c = document.createElement('button');
         c.className = 'chip'; c.textContent = o;
-        c.onclick = () => { draft.caption = [draft.caption, `${draft.question} — ${o}`].filter(Boolean).join('. '); $('#caption').value = draft.caption; analyze(); };
+        c.onclick = () => { box.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === c))); draft.asked = `${draft.question} — ${o}`; queueRerun(); };
         box.appendChild(c);
       });
     }
@@ -825,13 +905,13 @@
       const stepOf = g => g < 50 ? 5 : g < 300 ? 10 : 25;
       li.querySelectorAll('[data-d]').forEach(b => {
         let rep = 0, n = 0;
-        const once = () => upd(it.grams + stepOf(it.grams) * +b.dataset.d);
+        const once = () => { it.own = true; upd(it.grams + stepOf(it.grams) * +b.dataset.d); };
         const stop = () => { clearTimeout(rep); rep = 0; };
         b.addEventListener('pointerdown', () => { n = 0; const loop = () => { once(); n++; rep = setTimeout(loop, n < 4 ? 260 : 90); }; rep = setTimeout(() => { b.dataset.held = '1'; loop(); }, 380); });
         ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
         b.addEventListener('click', () => { if (b.dataset.held) { delete b.dataset.held; return; } once(); });
       });
-      input.addEventListener('change', () => upd(parseFloat(input.value.replace(',', '.')) || 0));
+      input.addEventListener('change', () => { it.own = true; upd(parseFloat(input.value.replace(',', '.')) || 0); });
       input.addEventListener('focus', () => input.select());
       input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
       fb?.addEventListener('click', () => { it.fat = FAT_NEXT[it.fat]; upd(it.grams); renderChips(); });
@@ -839,13 +919,13 @@
         li.classList.add('leaving');
         setTimeout(() => {
           const i = draft.items.indexOf(it); if (i < 0) return;
-          const [removed] = draft.items.splice(i, 1); renderDraft();
-          toast(`Убрано: ${removed.name}`, 'Вернуть', () => { draft.items.splice(i, 0, removed); renderDraft(); });
+          const [removed] = draft.items.splice(i, 1), was = draft.dish; if (removed.role === 'food') draft.dish = ''; renderDraft();   // «Гречка с котлетой» без котлеты — уже не она
+          toast(`Убрано: ${removed.name}`, 'Вернуть', () => { draft.items.splice(i, 0, removed); draft.dish = was; renderDraft(); });
         }, 180);
       };
       ul.appendChild(li);
     });
-    $('#saveMeal').disabled = !draft.items.length;
+    $('#saveMeal').disabled = !(draft.editing ? draft.items.length : ready().length);
   }
   // анимированный счётчик: цифры «докручиваются» до нового значения
   function tween(el, to) {
@@ -862,7 +942,11 @@
     // полоска БЖУ: доля калорий от белков, жиров и углеводов
     const kp = t.p * 4, kf = t.f * 9, kc = t.c * 4, all = kp + kf + kc || 1, bar = $('#macBar');
     if (bar) { bar.children[0].style.flexGrow = kp / all; bar.children[1].style.flexGrow = kf / all; bar.children[2].style.flexGrow = kc / all; }
-    $('#saveKcal').textContent = draft.items.length ? `${r0(t.kcal)} ккал` : '';
+    renderDishBar();
+    const all_ = draft.editing ? [draft] : ready(), n = all_.length;
+if (!draft.editing) $('#saveLbl').textContent = n > 1 ? `Добавить ${n} ${n < 5 ? 'блюда' : 'блюд'}` : 'Добавить';
+    $('#saveMeal').classList.toggle('two', n > 1);
+    $('#saveKcal').textContent = n ? `${r0(all_.reduce((a, d) => a + mealTotals(d.items).kcal, 0))} ккал` : '';
   }
 
   /* когда съели: приём пищи и время — по умолчанию сейчас; можно поправить в один тап */
@@ -875,17 +959,17 @@
     const ico = $('#mealWhen img') || $('#mealWhen').insertAdjacentElement('afterbegin', Object.assign(document.createElement('img'), { alt: '', draggable: false, onerror() { this.hidden = true; } }));
     ico.hidden = false; ico.src = `/img/meal-${MEAL_ICO[type] || 'dinner'}.webp`;
     $('#whenTime').value = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
-    $('#whenType').querySelectorAll('[data-type]').forEach(b => b.onclick = () => { draft.type = b.dataset.type; renderWhen(); });
+    $('#whenType').querySelectorAll('[data-type]').forEach(b => b.onclick = () => { for (const d of draft.editing ? [draft] : table) d.type = b.dataset.type; renderWhen(); });
   }
   $('#mealWhen').onclick = () => { const open = $('#whenPick').hidden; $('#whenPick').hidden = !open; $('#mealWhen').setAttribute('aria-expanded', String(open)); };
   $('#whenTime').addEventListener('change', () => {
     const [h, m] = $('#whenTime').value.split(':').map(Number); if (!(h >= 0)) return;
     const base = new Date(`${draft.day || today()}T12:00`); base.setHours(h, m, 0, 0);
-    draft.time = base.getTime(); renderWhen();
+    for (const d of draft.editing ? [draft] : table) d.time = base.getTime(); renderWhen();
   });
 
   /* «Добавить продукт»: нейросеть пропустила хлеб или соус — дописываем словами, считается только добавленное */
-  $('#addItemBtn').onclick = () => { $('#addItemBtn').hidden = true; $('#addItemForm').hidden = false; $('#addItemInput').value = ''; $('#addItemInput').focus(); };
+  $('#addItemBtn').onclick = () => { $('#addItemBtn').hidden = $('#addDishBtn').hidden = true; $('#addItemForm').hidden = false; $('#addItemInput').value = ''; $('#addItemInput').focus(); };
   $('#addItemForm').onsubmit = async e => {
     e.preventDefault();
     const text = $('#addItemInput').value.trim(), d = draft; if (text.length < 2) { $('#addItemInput').focus(); return; }
@@ -900,9 +984,9 @@
       }
       if (d !== draft) return;
       if (!items.length) throw new Error('Не понял, что добавить. Напишите, например: «хлеб 2 куска»');
-      for (const it of items) { it.ai_g = it.grams; it.g0 = it.grams / (d.portion || 1); }
+      for (const it of items) { it.ai_g = it.g0 = it.grams; it.grams = Math.round(it.grams * (d.portion || 1)); it.own = it.add = true; delete it.dish; }
       d.items.push(...items); renderDraft();
-      $('#addItemForm').hidden = true; $('#addItemBtn').hidden = false;
+      $('#addItemForm').hidden = true; $('#addItemBtn').hidden = false; $('#addDishBtn').hidden = d.editing;
       toast(`Добавлено: ${items.map(i => i.name).join(', ')}`);
     } catch (err) { toast(err.message); }
     finally { go.disabled = false; go.textContent = 'Добавить'; }
@@ -925,23 +1009,29 @@
   function commitDraft(quiet) {
     if (draft.editing) {
       const m = day(draft.day).meals.find(x => x.id === draft.id);
-      if (m) { m.items = draft.items.map(i => ({ ...i })); m.portion = draft.portion || 1; m.upd = Date.now(); if (draft.type) m.type = draft.type; if (draft.time) m.time = draft.time; }
+      if (m) { m.items = draft.items.map(({ own, add, dish, ...i }) => i); m.portion = draft.portion || 1; m.upd = Date.now(); if (draft.type) m.type = draft.type; if (draft.time) m.time = draft.time; }
       const ok = save(); closeDialog(sheet); render();
       if (!quiet) toast(ok ? 'Сохранено' : STORAGE_FULL, null, null, ok ? 2200 : 6000);
       return ok ? { meal: m, isNew: false } : null;
     }
     const now = new Date(), target = draft.day;
     const time = draft.time ? new Date(draft.time) : target === today() ? now : new Date(`${target}T${pad(now.getHours())}:${pad(now.getMinutes())}:00`);
-    const meal = { id: Math.random().toString(36).slice(2), time: time.getTime(), type: draft.type || mealType(time), name: titleOf(draft.items),
-      thumb: draft.thumb, items: draft.items.map(i => ({ ...i })), model: draft.model || '', portion: draft.portion || 1 };
-    day(target).meals.push(meal); freshMeal = meal.id;
-    if (draft.image) photos.put(meal.id, draft.image);
-    Object.assign(draft, { editing: true, id: meal.id });   // повторное нажатие не создаст дубль
+    const list = ready(), uid = () => Math.random().toString(36).slice(2), grp = list.length > 1 ? uid() : '';
+    if (!list.length) return null;
+    const made = list.map((d, i) => {
+      const m = { id: uid(), time: time.getTime() + i, type: d.type || mealType(time), name: dishName(d), thumb: d.thumb,
+        items: d.items.map(({ own, add, dish, ...i }) => i), model: d.model || '', portion: d.portion || 1, ...(grp ? { grp } : {}) };
+      day(target).meals.push(m); if (d.image) photos.put(m.id, d.image);
+      return m;
+    });
+    const meal = made[list.indexOf(draft)] || made[0]; freshMeal = made[0].id;
+    draft.editing = true; list.forEach((d, i) => Object.assign(d, { editing: true, id: made[i].id }));   // повторное нажатие не создаст дубль
     const ok = save();
     closeDialog(sheet); render();
     if (!ok) { toast(STORAGE_FULL, null, null, 7000); return null; }
-    if (!quiet) toast(`Добавлено · ${r0(mealTotals(meal.items).kcal)} ккал`, 'Отменить', () => {
-      day(target).meals = day(target).meals.filter(x => x.id !== meal.id); bury(meal.id); save(); render();
+    if (!quiet) toast(`Добавлено${made.length > 1 ? ` блюд: ${made.length}` : ''} · ${r0(made.reduce((a, m) => a + mealTotals(m.items).kcal, 0))} ккал`, 'Отменить', () => {
+      const ids = new Set(made.map(m => m.id));
+      day(target).meals = day(target).meals.filter(x => !ids.has(x.id)); ids.forEach(bury); save(); render();
     });
     return { meal, isNew: true };
   }
@@ -950,10 +1040,16 @@
   function openMeal(m) {
     abortAnalysis();
     draft = { id: m.id, name: m.name, thumb: m.thumb, items: m.items.map(i => ({ ...i })), editing: true, day: selected, model: m.model, question: '', options: [], portion: m.portion || 1, type: m.type, time: m.time };
+    table = [draft]; $('#caption').value = '';
     if (m.thumb) $('#mealPhoto').src = m.thumb; else $('#mealPhoto').removeAttribute('src');
     sheetMode(true); renderDraft(); showState('result'); openDialog(sheet, '#saveMeal');
   }
   $('#deleteMeal').onclick = () => {
+    if (!draft.editing) {   // ещё не в дневнике: убираем одно блюдо из этого приёма
+      const d = draft, i = table.indexOf(d); if (!leaveDish()) return;
+      toast(`Убрано: ${d.dish || titleOf(d.items)}`, 'Вернуть', () => { if (sheet.hidden || draft.editing) return; table.splice(i, 0, d); showDish(d); sheetMode(false); renderDraft(); });
+      return;
+    }
     const d = day(draft.day), idx = d.meals.findIndex(x => x.id === draft.id); if (idx < 0) return;
     const [removed] = d.meals.splice(idx, 1); bury(removed.id); save(); closeDialog(sheet); render();
     toast('Приём пищи удалён', 'Вернуть', () => { d.meals.splice(idx, 0, removed); unbury(removed.id); save(); render(); });
@@ -1503,7 +1599,7 @@
   };
   // мультипост «мой день»: все блюда дня с фото — каруселью в одной публикации
   $('#shareDay').onclick = async () => {
-    const meals = day(selected).meals.filter(m => m.thumb).sort((a, b) => a.time - b.time).slice(0, 10);
+    const meals = day(selected).meals.filter((m, i, a) => m.thumb && a.findIndex(x => x.thumb === m.thumb) === i).sort((a, b) => a.time - b.time).slice(0, 10);
     if (meals.length < 2) return;
     const images = await Promise.all(meals.map(async m => (await photos.get(m.id)) || m.thumb));
     const tm = ts => new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -1534,7 +1630,7 @@
   const stopDictation = () => { try { rec?.stop(); } catch {} };
   const abortDictation = () => { const r = rec; if (!r) return; rec = null; try { r.abort(); } catch {} };   // без досылки результата
   const micState = btn => on => { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on)); };
-  $('#captionMic').onclick = () => dictate($('#caption'), { onState: on => { micState($('#captionMic'))(on); if (!on && $('#caption').value.trim()) $('#reanalyze').classList.add('ready'); } });
+  $('#captionMic').onclick = () => dictate($('#caption'), { onState: on => { micState($('#captionMic'))(on); if (!on) $('#caption').dispatchEvent(new Event('input')); } });
 
   /* ---------- еда голосом ----------
      Состояния: «слушаю» (красная кнопка-стоп, бегущая волна, таймер) и «пауза» (микрофон, текст можно править).

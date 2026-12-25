@@ -2081,23 +2081,51 @@ html.no-select { overscroll-behavior: none; }
 .portion-seg { flex: 1; }
 .portion-seg button { min-height: 40px; font-size: var(--text-sm); }
 
-details.refine { margin-top: var(--space-md); padding: 0; border-radius: 18px; background: var(--color-paper-2); overflow: hidden; }
-details.refine > summary { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; list-style: none; cursor: pointer; }
-details.refine > summary::-webkit-details-marker { display: none; }
-details.refine > summary::after { content: none; }
-.refine-ico { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--color-card); color: var(--color-ok); }
-.refine-ico svg { width: 18px; height: 18px; }
-details.refine > summary > span:nth-child(2) { display: grid; flex: 1; min-width: 0; }
-details.refine > summary small { color: var(--color-muted); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.refine-chev { width: 18px; height: 18px; flex: none; transform: rotate(90deg); transition: transform var(--dur-fast) var(--ease-out); color: var(--color-muted); }
-details.refine[open] .refine-chev { transform: rotate(-90deg); }
-details.refine[open] > :not(summary) { animation: riseIn var(--dur-med) var(--ease-out) both; }
-details.refine .refine-chips { padding: 0 14px; margin-top: 0; }
-details.refine .refine-lbl { padding: 12px 14px 6px; margin: 0; color: var(--color-muted); font-weight: 600; }
-details.refine .refine-box { margin: 0 14px; }
-details.refine .refine-apply { display: flex; width: calc(100% - 28px); margin: 12px 14px 14px; min-height: 48px; }
-details.refine .refine-apply[hidden] { display: none; }
-details.refine > .refine-box:last-of-type { margin-bottom: 14px; }
+/* уточнение сразу под калориями: ничего не надо раскрывать, один тап — готово */
+.quick { display: grid; gap: 10px; margin: 0 0 var(--space-md); padding: 12px; border-radius: 18px; background: var(--color-paper-2); }
+.quick .question, .quick #question:not([hidden]) { margin: 0; padding: 0 0 10px; background: none; border-radius: 0; border-bottom: 1px solid var(--color-rule); }
+.quick #qOptions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
+.quick #qOptions::-webkit-scrollbar { display: none; }
+.quick #qOptions .chip { flex: none; }
+.quick .refine-chips { margin: 0; padding: 0; gap: 8px; }
+.quick .refine-chips .rc-chips button { min-height: 40px; position: relative; transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.quick .refine-chips .rc-chips button:active { transform: scale(0.95); }
+.quick .rc-lbl { padding-top: 11px; }
+.quick .refine-chips:empty { display: none; }
+.rc-note { margin: 0; font-size: var(--text-xs); color: var(--color-muted); }
+.refine-chips.soon .rc-note { color: var(--color-ink); font-weight: 600; }
+.refine-go[hidden], .refine-box[hidden] { display: none; }
+#mealResult.busy .quick { pointer-events: none; opacity: 0.6; }
+
+/* порция, масло, объём — один ряд на всю ширину; подсказки под блюдо — тоже в один ряд, лишнее прокручивается */
+.quick .rc-row { grid-template-columns: 1fr; gap: 5px; }
+.quick .rc-lbl { padding: 0 2px; font-size: 12px; }
+.quick .rc-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
+.quick .rc-chips::-webkit-scrollbar { display: none; }
+.quick .rc-seg .rc-chips { display: grid; grid-auto-flow: column; grid-auto-columns: auto; justify-content: stretch; gap: 3px; margin: 0; padding: 3px; border-radius: 14px; background: var(--color-card); overflow: hidden; }
+.quick .rc-seg .rc-chips button { min-height: 40px; padding: 0 6px; border: 0; border-radius: 11px; background: transparent; }
+.quick .rc-seg .rc-chips button.used { background: var(--color-primary); }
+/* результат важнее фото: снимок сжимается, как только всё посчитано */
+.sheet-photo { transition: height 420ms cubic-bezier(.3, .9, .3, 1); }
+.sheet:has(#mealResult:not([hidden])) .sheet-photo:has(img[src]) { height: clamp(96px, 17dvh, 150px); }
+.btn-save.two { flex-direction: column; justify-content: center; gap: 1px; line-height: 1.15; }
+.btn-save.two b { font-size: var(--text-sm); }
+
+/* несколько блюд за один приём */
+.dish-bar { display: flex; gap: 8px; margin: 0 calc(var(--space-lg) * -1) var(--space-md); padding: 2px var(--space-lg); overflow-x: auto; scrollbar-width: none; }
+.dish-bar[hidden] { display: none; }
+.dish-bar::-webkit-scrollbar { display: none; }
+.dish-chip { flex: none; display: grid; gap: 1px; justify-items: start; min-height: 52px; max-width: 170px; padding: 7px 14px; border: 1px solid var(--color-rule); border-radius: 16px; background: var(--color-card); color: var(--color-ink); font: inherit; text-align: left; transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.dish-chip span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
+.dish-chip b { font-size: var(--text-sm); font-variant-numeric: tabular-nums; opacity: 0.75; }
+.dish-chip b::after { content: ' ккал'; font-weight: 500; }
+.dish-chip:active { transform: scale(0.96); }
+.dish-chip[aria-pressed="true"] { background: var(--color-primary); color: var(--color-on-primary); border-color: var(--color-primary); }
+.add-item { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-item-btn { flex: 1; width: auto; }
+.add-item-btn[hidden], .add-item-form[hidden] { display: none; }
+.add-item-form { flex: 1 1 100%; }
+#camWords { justify-self: end; }
 .refine-chips .rc-chips button { min-height: 40px; }
 .rc-lbl i { color: var(--color-ok); }
 

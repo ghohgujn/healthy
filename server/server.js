@@ -121,7 +121,7 @@ const now = () => Date.now();
 function syncDigest(data) {
   const keys = Object.keys(data.days || {}).sort().slice(-10), days = {}, health = {};
   const arr = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object');   // битые данные одного человека не должны ронять сервер
-  for (const k of keys) { const d = data.days[k] && typeof data.days[k] === 'object' ? data.days[k] : {}; days[k] = { waterAt: +d.waterAt || 0, meals: arr(d.meals).map(m => ({ time: +m.time || 0, items: arr(m.items).map(i => ({ grams: i.grams, kcal_100: i.kcal_100, p_100: i.p_100, f_100: i.f_100, c_100: i.c_100, fat: i.fat, role: i.role })) })), water: +d.water || 0, acts: arr(d.acts), steps: +d.steps || 0 }; }
+  for (const k of keys) { const d = data.days[k] && typeof data.days[k] === 'object' ? data.days[k] : {}; days[k] = { waterAt: +d.waterAt || 0, meals: arr(d.meals).map(m => ({ time: +m.time || 0, ...(m.grp ? { grp: String(m.grp).slice(0, 24) } : {}), items: arr(m.items).map(i => ({ grams: i.grams, kcal_100: i.kcal_100, p_100: i.p_100, f_100: i.f_100, c_100: i.c_100, fat: i.fat, role: i.role })) })), water: +d.water || 0, acts: arr(d.acts), steps: +d.steps || 0 }; }
   const hl = data.health && typeof data.health === 'object' ? data.health : {};
   for (const k of Object.keys(hl).sort().slice(-10)) health[k] = hl[k];
   const { avatar, ...profile } = data.profile && typeof data.profile === 'object' ? data.profile : {};
@@ -314,6 +314,8 @@ function itemTotals(it) {
   const addFat = it.role === 'drink' || it.role === 'sauce' ? 0 : Math.min((+it.grams || 0) * (FAT_SHARE[it.fat] || 0), FAT_CAP[it.fat] || 0);   // как в app.js
   return { kcal: kcal100 * g + addFat * 9, p: (+it.p_100 || 0) * g, f: (+it.f_100 || 0) * g + addFat, c: (+it.c_100 || 0) * g };
 }
+// борщ, второе и компот из одного обеда — три записи, но один приём пищи (общий grp)
+const eatN = meals => { const l = objs(meals); return new Set(l.map((m, i) => m.grp || i)).size; };
 function daySummary(u) {
   const db = syncOf(u); if (!db || !db.days) return null;
   const date = dayKeyTz(now(), u.tz), day = db.days[date] || {}, s = db.settings || {}, prof = db.profile || {};
@@ -323,7 +325,7 @@ function daySummary(u) {
   let bonus = 0; try { bonus = HFCalc.dayBonus({ ...prof, weight: +prof.weight || 75 }, objs(day.acts), +day.steps || +h.steps || 0, +h.active_kcal || 0).kcal; } catch {}
   const r = Math.round;
   return { date, kcal: r(t.kcal), p: r(t.p), f: r(t.f), c: r(t.c), goal: r((+s.goal || 2000) + bonus), pGoal: r(+s.p || 120), fGoal: r(+s.f || 65), cGoal: r((+s.c || 230) + bonus / 4),
-    water: r(+day.water || 0), waterGoal: r(+s.waterGoal || 2000), meals: objs(day.meals).length, workouts: objs(day.acts).length, bonus: r(bonus), updated: u.sync_at || null };
+    water: r(+day.water || 0), waterGoal: r(+s.waterGoal || 2000), meals: eatN(day.meals), workouts: objs(day.acts).length, bonus: r(bonus), updated: u.sync_at || null };
 }
 // сводку видят только друзья и только если человек её не скрыл
 const summaryFor = (me, u) => { try { return u.id !== me && u.share_summary !== 0 && areFriends(me, u.id) ? daySummary(u) : null; } catch (e) { console.error('summary', u.id, e.message); return null; } };
@@ -496,6 +498,7 @@ function clean(j) {
     const fatRaw = String(fatNum === undefined ? i.fat || '' : '').toLowerCase().trim();
     const roleRaw = String(i.role || '').toLowerCase().trim();
     const it = {
+      dish: String(i.dish || '').replace(/\s+/g, ' ').trim().slice(0, 40),
       name: String(i.name_ru || i.name || i.name_en || 'Блюдо').trim().slice(0, 60),
       role: pick(ROLE_SYN[roleRaw] || roleRaw, ['food', 'drink', 'sauce'], 'food'),
       fat: pick(FAT_SYN[fatRaw] || fatRaw, ['none', 'light', 'heavy', 'included'], 'none'),
@@ -530,7 +533,7 @@ function clean(j) {
   // дубликаты: то же название и та же калорийность — один продукт с суммой граммов
   const merged = [];
   for (const it of items) {
-    const twin = merged.find(m => m.name.toLowerCase() === it.name.toLowerCase() && m.fat === it.fat && Math.abs(m.kcal_100 - it.kcal_100) <= Math.max(5, m.kcal_100 * 0.05));
+    const twin = merged.find(m => m.dish.toLowerCase() === it.dish.toLowerCase() && m.name.toLowerCase() === it.name.toLowerCase() && m.fat === it.fat && Math.abs(m.kcal_100 - it.kcal_100) <= Math.max(5, m.kcal_100 * 0.05));
     if (twin) { twin.grams = Math.min(2000, twin.grams + it.grams); twin.grams_low += it.grams_low; twin.grams_high += it.grams_high; } else merged.push(it);
   }
   let options = j.options;
@@ -542,6 +545,7 @@ function clean(j) {
     confidence: lowConf ? 'low' : pick(j.confidence, ['low', 'medium', 'high'], 'medium'),
     question: options.length ? String(j.question || '').slice(0, 120) : '',
     options: String(j.question || '') ? options : [],
+    about: String(j.about || '').replace(/\s+/g, ' ').trim().slice(0, 40),
     ...(bad ? { bad } : {}),
   };
 }
@@ -636,6 +640,8 @@ function personalContext(body, withPhoto) {
   let out = rows.length ? `\n<history>${rows.map(h => `${h.name}: ${h.g} g`).join('; ')}</history>` : '';
   const plate = Math.round(+body.plate);
   if (withPhoto && plate >= 12 && plate <= 40) out += `\n<plate>${plate}</plate>`;
+  const only = String(body.only || '').replace(/[<>\n\r]/g, ' ').trim().slice(0, 40);   // на фото или в рассказе несколько блюд, уточняют одно
+  if (only) out += `\n<only>${only}</only>`;
   return out;
 }
 async function callAI(body, signal) {
@@ -1556,7 +1562,7 @@ function dayStatsOf(data, date) {
   for (const m of objs(day.meals)) for (const it of objs(m.items)) { const x = itemTotals(it); t.kcal += x.kcal; t.p += x.p; }
   const h = (data.health || {})[date] || {};
   let bonus = 0; try { bonus = HFCalc.dayBonus({ ...prof, weight: +prof.weight || 75 }, objs(day.acts), +day.steps || +h.steps || 0, +h.active_kcal || 0).kcal; } catch {}
-  return { meals: objs(day.meals).length, kcal: t.kcal, p: t.p, goal: (+s.goal || 2000) + bonus, pGoal: +s.p || 120, water: +day.water || 0, waterGoal: +s.waterGoal || 2000 };
+  return { meals: eatN(day.meals), kcal: t.kcal, p: t.p, goal: (+s.goal || 2000) + bonus, pGoal: +s.p || 120, water: +day.water || 0, waterGoal: +s.waterGoal || 2000 };
 }
 const shiftDay = (k, n) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 function coachEvening(u, date, weekly) {

@@ -60,7 +60,7 @@
         const e = src.get(nm) || { name: it.name, kcal: 0, n: 0 }; e.kcal += kc; e.n++; src.set(nm, e);
       }
       days.push({ date: k, wd: WD[new Date(k + 'T12:00').getDay()], logged: true, kcal: r0(t.kcal), goal, p: r0(t.p), f: r0(t.f), c: r0(t.c),
-        meals: d.meals.length, first: hm(times[0]), last: hm(times.at(-1)), water: d.water || 0, act: HF.actKcal(k) });
+        meals: new Set(d.meals.map(m => m.grp || m.id)).size, first: hm(times[0]), last: hm(times.at(-1)), water: d.water || 0, act: HF.actKcal(k) });
     }
     const L = days.filter(d => d.logged), full = L.filter(d => d.meals >= 2);
     const avg = (a, f) => a.length ? r0(a.reduce((x, d) => x + f(d), 0) / a.length) : null;
