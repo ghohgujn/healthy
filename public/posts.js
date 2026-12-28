@@ -62,7 +62,7 @@
       const u = r.user, streak = HF.streakInfo().count;
       $('#profStats').innerHTML = `<span><b>${u.postsCount}</b>${plural(u.postsCount, 'публикация', 'публикации', 'публикаций')}</span>
         <span><b>${u.friendsCount}</b>${plural(u.friendsCount, 'друг', 'друга', 'друзей')}</span><button type="button" class="st-fire" data-flame>${HFFlame.flame(streak)}<b>${streak}</b><small>${plural(streak, 'день', 'дня', 'дней')}</small></button>`;
-      if (ptab === 'posts') { $('#profPosts').innerHTML = grid(r.posts, 'Сфотографируйте еду и нажмите «Поделиться» → «В профиль». Кто увидит: все или только друзья, выбираете при публикации.'); bindGrid($('#profPosts')); }
+      if (ptab === 'posts') { $('#profPosts').innerHTML = grid(r.posts, 'Сфотографируйте еду и нажмите «Поделиться», потом «В профиль». Кто увидит: все или только друзья, выбираете при публикации.'); bindGrid($('#profPosts')); }
     } catch {}
   }
   $('#profTabs').querySelectorAll('[data-ptab]').forEach(b => b.onclick = () => { ptab = b.dataset.ptab; renderOwn(); });

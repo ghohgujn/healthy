@@ -215,7 +215,7 @@
     for (const m in goals) {
       const b = document.querySelector(`.mc[data-m="${m}"]`), d = r0(goals[m] - t[m]);
       fr[m] = goals[m] ? t[m] / goals[m] : 0;
-      b.querySelector('.mc-v').textContent = r0(t[m]); b.querySelector('small').textContent = d < 0 ? `лишних ${-d}` : `из ${goals[m]}`;
+      b.querySelector('.mc-v').textContent = r0(t[m]); b.querySelector('small').textContent = `/ ${goals[m]} г`; b.querySelector('u').style.transform = `scaleX(${Math.min(1, fr[m])})`; b.classList.toggle('over', d < 0);
       b.setAttribute('aria-pressed', String(macroPick === m));
     }
     const v = macroPick ? r0(goals[macroPick] - t[macroPick]) : left, num = $('#calLeft');
