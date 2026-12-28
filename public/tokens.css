@@ -24,7 +24,7 @@
   --color-accent:   #111110;
   /* главный цвет чёрный: кнопки, выбранное. Цвет несут только данные, огонь, медали и еда */
   --color-primary:    #111110;
-  --silk-1: #35c98a; --silk-2: #8ceab9; --silk-3: #8fd0ff; --silk-4: #ffe27a; --silk-hot: #ff9a5c;
+  --silk-1: #8ceab9; --silk-2: #c9f5dc; --silk-3: #b9c2ff; --silk-4: #ffe08a; --silk-hot: #ff9a5c;
   --color-on-primary: #ffffff;
   --color-primary-soft: #efefed;
   --color-primary-soft-ink: #111110;
@@ -36,9 +36,9 @@
   --color-danger:   oklch(55% 0.19 25);
   --color-ok:       #1b8a4b;
 
-  --color-protein:  #f2583e;
-  --color-fat:      #f7ab1b;
-  --color-carb:     #3b82f6;
+  --color-protein:  #12b07c;
+  --color-fat:      #ffb224;
+  --color-carb:     #6c7cff;
   --color-water:    oklch(66% 0.12 225);
   --color-water-2:  oklch(93% 0.03 225);
   --color-water-3:  oklch(80% 0.09 220);
@@ -104,14 +104,14 @@
     --color-paper-3:  #343431;
     --color-rule:     #282826;
     --color-rule-strong: #80807a;
-    --color-fat:      #ffb930;
+    --color-fat:      #ffb224;
     --color-muted:    #9d9d97;
     --color-ink-2:    #d2d2cd;
     --color-ink:      #f3f3f0;
     --color-on-ink:   #0c0c0b;
     --color-accent:   #f3f3f0;
     --color-primary:    #f3f3f0;
-  --silk-1: #0c5c3f; --silk-2: #167a58; --silk-3: #1f5f96; --silk-4: #8a6412; --silk-hot: #a03a16;
+  --silk-1: #0c5c3f; --silk-2: #14704f; --silk-3: #3a469e; --silk-4: #7a5a12; --silk-hot: #a03a16;
     --color-on-primary: #0c0c0b;
     --color-primary-soft: #262624;
     --color-primary-soft-ink: #f3f3f0;
@@ -152,14 +152,14 @@
   --color-paper-3:  #343431;
   --color-rule:     #282826;
   --color-rule-strong: #80807a;
-  --color-fat:      #ffb930;
+  --color-fat:      #ffb224;
   --color-muted:    #9d9d97;
   --color-ink-2:    #d2d2cd;
   --color-ink:      #f3f3f0;
   --color-on-ink:   #0c0c0b;
   --color-accent:   #f3f3f0;
   --color-primary:    #f3f3f0;
-  --silk-1: #0c5c3f; --silk-2: #167a58; --silk-3: #1f5f96; --silk-4: #8a6412; --silk-hot: #a03a16;
+  --silk-1: #0c5c3f; --silk-2: #14704f; --silk-3: #3a469e; --silk-4: #7a5a12; --silk-hot: #a03a16;
   --color-on-primary: #0c0c0b;
   --color-primary-soft: #262624;
   --color-primary-soft-ink: #f3f3f0;

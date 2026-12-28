@@ -204,6 +204,7 @@
     if (macroPick) macroTimer = setTimeout(() => { macroPick = ''; window.HFRings?.pick(''); renderSummary(); }, 3500);
   }
   document.querySelectorAll('.mc').forEach(b => { b.onclick = () => pickMacro(b.dataset.m); });
+  document.querySelectorAll('.rings-lbl span').forEach(b => { b.onclick = () => pickMacro(b.dataset.m); });
   $('#calOrb').addEventListener('click', e => { const m = window.HFRings?.at(e); if (m || macroPick) pickMacro(m || macroPick); });
   function renderSummary() {
     const s = db.settings, t = dayTotals(selected), bonus = actKcal(selected), goal = s.goal + bonus, left = goal - t.kcal;

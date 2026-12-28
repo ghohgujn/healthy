@@ -2354,6 +2354,9 @@ img { outline: 1px solid oklch(0% 0 0 / 0.08); outline-offset: -1px; }
 .cal-foot .link-btn { min-height: 44px; margin: 0; color: var(--color-muted); text-decoration: none; font-weight: 500; font-size: var(--text-sm); }
 .rings { position: relative; width: min(300px, 100%); aspect-ratio: 1; margin: 6px auto 18px; }
 .orb { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: pointer; will-change: transform; -webkit-tap-highlight-color: transparent; }
+.rings-lbl span { position: absolute; right: calc(50% + 14px); display: grid; align-items: center; height: 6.667%; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; transition: opacity var(--dur-med) var(--ease-out); -webkit-tap-highlight-color: transparent; }
+.rings-lbl [data-m="p"] { top: 0; } .rings-lbl [data-m="f"] { top: 6.667%; } .rings-lbl [data-m="c"] { top: 13.333%; }
+.cal-card:has(.mc[data-m="p"][aria-pressed="true"]) .rings-lbl span:not([data-m="p"]), .cal-card:has(.mc[data-m="f"][aria-pressed="true"]) .rings-lbl span:not([data-m="f"]), .cal-card:has(.mc[data-m="c"][aria-pressed="true"]) .rings-lbl span:not([data-m="c"]) { opacity: 0.35; }
 .rings-mid { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; pointer-events: none; }
 .cal-card .num { font-size: 58px; line-height: 1; font-weight: 700; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
 .cal-label { margin-top: 2px; font-size: 14px; font-weight: 500; color: var(--color-ink); max-width: 124px; line-height: 1.2; }
@@ -2364,7 +2367,7 @@ img { outline: 1px solid oklch(0% 0 0 / 0.08); outline-offset: -1px; }
 .mc b { font-size: 22px; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; } .mc small { font-size: 13px; color: var(--color-muted); }
 .mc[data-m="p"] { --c: var(--color-protein); } .mc[data-m="f"] { --c: var(--color-fat); } .mc[data-m="c"] { --c: var(--color-carb); }
 .act-line { margin: 10px 0 0; }
-@media (max-width: 360px) { .cal-card { padding-inline: 16px; } .cal-card .num { font-size: 50px; } .cal-label { font-size: 13px; } .mc b { font-size: 20px; } .mc-n { font-size: 13px; } }
+@media (max-width: 360px) { .cal-card { padding-inline: 16px; } .rings-lbl span { font-size: 12.5px; right: calc(50% + 12px); } .cal-card .num { font-size: 50px; } .cal-label { font-size: 13px; } .mc b { font-size: 20px; } .mc-n { font-size: 13px; } }
 .fly-bit { position: fixed; z-index: 30; width: 10px; height: 10px; border-radius: 50%; background: var(--color-protein); pointer-events: none; } .fly-bit:nth-of-type(3n) { background: var(--color-fat); } .fly-bit:nth-of-type(3n + 1) { background: var(--color-carb); }
 
 /* ---------- «Выложить день» ---------- */

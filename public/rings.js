@@ -1,9 +1,10 @@
-/* Круг дня: три кольца (белки, жиры, углеводы), а внутри калории: шёлк (шейдер silk в gl.js) разрастается от центра.
+/* Круг дня: три кольца (белки, жиры, углеводы) на три четверти круга. Верхняя левая четверть открыта:
+   там названия, каждое кольцо начинается от своего. Внутри калории: шёлк (шейдер silk в gl.js) разрастается от центра.
    Площадь шёлка = доля съеденных калорий. Нажатие наклоняет круг к пальцу, новая еда пускает по кольцам блик и искры.
    Рисуем на canvas: 40 кадров/с, пауза вне экрана, при открытом окне и в фоне; «меньше движения» — неподвижный кадр.
    Здесь же наклон телефона (HFTilt): от него слегка поворачиваются круг и медали. Никуда не отправляется. */
 (() => {
-  const S = 300, C = S / 2, W = 15, RAD = { p: 140, f: 120, c: 100 }, KEYS = ['p', 'f', 'c'], RI = 84, TAU = Math.PI * 2, TOP = -Math.PI / 2;
+  const S = 300, C = S / 2, W = 15, RAD = { p: 140, f: 120, c: 100 }, KEYS = ['p', 'f', 'c'], RI = 84, TAU = Math.PI * 2, TOP = -Math.PI / 2, SWEEP = TAU * 0.75;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + Math.random() * (b - a);
   let cv, x, dpr = 1, raf = 0, seen = true, last = 0, palAt = -1e9, pal = {}, flow = 4, kick = 0, pick = '', kcal = 0, kcalTo = 0, born = 0;
@@ -36,17 +37,12 @@
   function ring(k) {
     const o = rings[k], r = RAD[k], f = Math.max(0, o.f), w = W * o.w;
     x.lineCap = 'round'; x.strokeStyle = pal[k]; x.lineWidth = w;
-    x.globalAlpha = 0.15 * o.dim; arc(r, 0, TAU); x.stroke();
+    x.globalAlpha = 0.15 * o.dim; arc(r, TOP, TOP + SWEEP); x.stroke();
     if (f < 0.004) { x.globalAlpha = 1; return; }
     x.globalAlpha = o.dim;
-    const end = TOP + f * TAU;
-    arc(r, TOP, TOP + Math.min(1, f) * TAU); x.stroke();
-    if (f > 1) {   // второй круг: тень под концом, чтобы был виден перехлёст
-      const hx = C + Math.cos(end) * r, hy = C + Math.sin(end) * r;
-      x.save(); x.beginPath(); x.arc(C, C, r + w / 2, 0, TAU); x.arc(C, C, r - w / 2, 0, TAU, true); x.clip();
-      x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 9 * dpr; x.shadowOffsetX = -Math.sin(end) * 4 * dpr; x.shadowOffsetY = Math.cos(end) * 4 * dpr;
-      x.fillStyle = pal[k]; x.beginPath(); x.arc(hx, hy, w / 2, 0, TAU); x.fill(); x.restore();
-      x.globalAlpha = o.dim; arc(r, end - Math.min(0.9, (f - 1) * TAU + 0.35), end); x.stroke();
+    arc(r, TOP, TOP + Math.min(1, f) * SWEEP); x.stroke();
+    if (f > 1) {   // больше нормы: лишнее ложится вторым, тёмным слоем с начала кольца
+      x.strokeStyle = '#000'; x.globalAlpha = 0.28 * o.dim; arc(r, TOP, TOP + Math.min(1, f - 1) * SWEEP); x.stroke();
     }
     x.globalAlpha = 1;
   }
@@ -71,7 +67,7 @@
     for (let i = glints.length; i--;) {
       const g = glints[i], o = rings[g.k], len = Math.min(1, o.f); g.t += dt; const u = g.t / 0.8;
       if (u >= 1) { glints.splice(i, 1); if (len > 0.03) spray(g.k); continue; } if (u < 0) continue;
-      const a = TOP + len * TAU * (1 - (1 - u) ** 2), tail = Math.min(0.5, len * TAU * 0.3);
+      const a = TOP + len * SWEEP * (1 - (1 - u) ** 2), tail = Math.min(0.5, len * SWEEP * 0.3);
       x.strokeStyle = '#fff'; x.lineWidth = W * 0.4; x.lineCap = 'round'; x.globalAlpha = 0.75 * Math.sin(u * Math.PI); arc(RAD[g.k], Math.max(TOP, a - tail), a); x.stroke();
     }
     for (let i = sparks.length; i--;) {
@@ -81,7 +77,7 @@
     x.globalAlpha = 1;
   }
   function spray(k) {
-    const a = TOP + Math.min(1, rings[k].f) * TAU, r = RAD[k];
+    const a = TOP + Math.min(1, rings[k].f) * SWEEP, r = RAD[k];
     for (let i = 0; i < 9; i++) { const d = a + rnd(-0.5, 1.9), v = rnd(20, 75); sparks.push({ k, x: C + Math.cos(a) * r, y: C + Math.sin(a) * r, vx: Math.cos(d) * v, vy: Math.sin(d) * v, l: 1 }); }
   }
   function step(ms, dt) {
