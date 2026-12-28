@@ -104,6 +104,7 @@
           <span class="goal-path" id="gcBar" aria-hidden="true"><i id="gcFill"></i><u id="gcMark"></u><s></s></span>
           <small id="gcSub"></small>
         </button>
+        <button class="gc-fc" id="gcFc" type="button" hidden><span></span><svg aria-hidden="true"><use href="#i-chev"/></svg></button>
         <button class="gc-weigh" id="gcWeigh" type="button" aria-label="Записать вес"><svg class="gc-wico" aria-hidden="true"><use href="#i-scales"/></svg><small>Вес</small></button>
         <div class="weigh-due" id="weighDue" hidden><button type="button" id="wdGo"><svg aria-hidden="true"><use href="#i-scales"/></svg><span><b id="wdTitle"></b><small id="wdSub"></small></span></button><button type="button" class="wd-later" id="wdLater">Позже</button></div>
         <div class="kz" id="kz">
@@ -246,6 +247,7 @@
             <div class="weigh"><button class="round-btn" id="weighMinus" aria-label="Меньше на 0,1 кг"><svg><use href="#i-minus"/></svg></button><input class="input" id="weighInput" type="number" inputmode="decimal" step="0.1" min="30" max="300" placeholder="кг" aria-label="Вес сегодня"><button class="round-btn" id="weighPlus" aria-label="Больше на 0,1 кг"><svg><use href="#i-plus"/></svg></button></div></div>
           <div class="w-goalbar" id="wGoal" hidden></div>
           <button class="btn btn-primary st-weigh-btn" id="weighBtn">Записать вес за сегодня</button>
+          <div class="w-fcast" id="wFc" hidden></div>
           <div class="seg w-range" id="wRange" role="radiogroup" aria-label="Период графика веса"><button role="radio" data-wr="30" aria-checked="false">Месяц</button><button role="radio" data-wr="90" aria-checked="true">3 месяца</button><button role="radio" data-wr="0" aria-checked="false">Всё время</button></div>
           <div class="wchart" id="wChart"></div>
           <p class="bars-detail" id="wDetail" aria-live="polite"></p>
@@ -253,11 +255,15 @@
         </div>
         <div class="st-grid" id="stGrid"></div>
         <div class="card prof-card">
-          <div class="row-between"><h2 class="h2 h-ico"><span id="barsTitle">Калории по дням</span></h2><span class="sub st-legend"><i></i>норма</span></div>
-          <div class="seg bars-metric" id="barsMetric" role="radiogroup" aria-label="Показатель"><button role="radio" data-m="kcal" aria-checked="true">Калории</button><button role="radio" data-m="p" aria-checked="false">Белок</button><button role="radio" data-m="water" aria-checked="false">Вода</button></div>
+          <div class="row-between"><h2 class="h2 h-ico"><span id="barsTitle">Калории по дням</span></h2></div>
+          <div class="seg bars-metric" id="barsMetric" role="radiogroup" aria-label="Показатель"><button role="radio" data-m="kcal" aria-checked="true">Калории</button><button role="radio" data-m="mac" aria-checked="false">БЖУ</button><button role="radio" data-m="p" aria-checked="false">Белок</button><button role="radio" data-m="water" aria-checked="false">Вода</button></div>
+          <p class="ch-big" id="barsBig"></p>
           <div class="bars" id="weekBars"></div>
+          <p class="ch-key" id="barsKey"></p>
           <p class="bars-detail" id="barsDetail" aria-live="polite">Нажмите на столбик, и покажем день</p>
         </div>
+        <div class="card prof-card" id="splitCard"><h2 class="h2">Где больше калорий</h2><p class="sub" id="splitSub"></p><div class="hbars" id="mealSplit"></div></div>
+        <div class="card prof-card" id="wdCard"><h2 class="h2">По дням недели</h2><p class="sub" id="wdText"></p><div class="wdays" id="wdBars"></div></div>
       </div>
 
       <div id="profParams">
@@ -802,6 +808,7 @@
   <script src="/rings.js"></script>
   <script src="/flame.js"></script>
   <script src="/medals.js"></script>
+  <script src="/charts.js"></script>
   <script src="/app.js"></script>
   <script src="/social.js"></script>
   <script src="/share.js"></script>

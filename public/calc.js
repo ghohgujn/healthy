@@ -118,13 +118,42 @@
     return { kcal: Math.max(manual, watch), workouts, manual, watch, source: watch > manual ? 'health' : 'manual' };
   }
 
-  // EWMA-тренд веса (α=0.1, как у сглаженных «трендовых» весов)
+  // EWMA-тренд веса (α=0.1 за день). Учитываем пропуски между взвешиваниями: при записи раз в неделю тренд без этого отставал на килограммы.
+  const dayNo = d => Date.parse(d + 'T12:00Z') / 864e5;
   function weightTrend(entries, alpha = 0.1) {
     const sorted = entries.slice().sort((a, b) => a.date.localeCompare(b.date));
-    let t = null;
-    return sorted.map(e => { t = t == null ? e.kg : t + alpha * (e.kg - t); return { date: e.date, kg: e.kg, trend: Math.round(t * 10) / 10 }; });
+    let t = null, prev = 0;
+    return sorted.map(e => { const d = dayNo(e.date), k = 1 - (1 - alpha) ** Math.max(1, d - prev); prev = d; t = t == null ? e.kg : t + k * (e.kg - t); return { date: e.date, kg: e.kg, trend: Math.round(t * 10) / 10 }; });
   }
 
-  const api = { ACTIVITY, GOALS, ACTIVITIES, INTENSITY, bmr, targets, safety, stepsKcal, activityKcal, weightTrend, dayBonus };
+  // Прогноз до цели. Темп берём из самих взвешиваний за 6 недель (прямая по точкам, нужно от 3 записей за 10+ дней),
+  // иначе из плана калорий. Всегда отдаём разброс, а не одну дату: вес идёт неровно.
+  // state: none | done | unsafe | away (вес стоит или идёт не туда) | far (дольше двух лет) | ok
+  function forecast({ weights, target, height, planWeekly = 0, today, goalDate = '' }) {
+    const tr = weightTrend(weights || []), tgt = +target || 0;
+    if (!tr.length || !tgt) return { state: 'none' };
+    const last = tr[tr.length - 1], now = last.trend, dist = tgt - now, way = Math.sign(tgt - tr[0].kg) || Math.sign(dist), key = n => new Date(Math.round(n) * 864e5).toISOString().slice(0, 10);
+    if (Math.abs(dist) < 0.3 || Math.sign(dist) !== way) return { state: 'done', now };
+    if (dist < 0 && height && tgt / (height / 100) ** 2 < 18.5) return { state: 'unsafe', now };
+    const lastN = dayNo(last.date), fresh = tr.filter(p => lastN - dayNo(p.date) <= 42), T = dayNo(today);
+    let rate = null, se = 0, source = 'plan';
+    if (fresh.length >= 3 && lastN - dayNo(fresh[0].date) >= 10 && T - lastN <= 28) {
+      const n = fresh.length, xs = fresh.map(p => dayNo(p.date) - lastN), mx = xs.reduce((a, v) => a + v, 0) / n, my = fresh.reduce((a, p) => a + p.kg, 0) / n;
+      const sxx = xs.reduce((a, v) => a + (v - mx) ** 2, 0), b = fresh.reduce((a, p, i) => a + (xs[i] - mx) * (p.kg - my), 0) / sxx;
+      const res = fresh.reduce((a, p, i) => a + (p.kg - my - b * (xs[i] - mx)) ** 2, 0);
+      rate = b * 7; se = Math.sqrt(res / Math.max(1, n - 2) / sxx) * 7; source = 'weights';
+    }
+    if (rate === null) rate = planWeekly;
+    const top = now * 0.01;   // быстрее 1% веса в неделю надолго не бывает: сначала уходит вода
+    const from = Math.max(lastN, T - 14), left = goalDate ? (dayNo(goalDate) - from) / 7 : 0, need = left > 0 ? Math.round(dist / left * 100) / 100 : null;
+    const base = { now, source, measured: source === 'weights' ? Math.round(rate * 100) / 100 : null, need, needSafe: need === null ? null : Math.abs(need) <= top };
+    if (!rate || Math.sign(rate) !== Math.sign(dist) || Math.abs(rate) < 0.05) return { ...base, state: 'away', planWeeks: planWeekly && Math.sign(planWeekly) === Math.sign(dist) ? Math.round(Math.abs(dist / planWeekly)) : null };
+    const capped = Math.abs(rate) > top, mid = Math.min(Math.abs(rate), top), half = Math.max(mid * 0.2, Math.min(se, mid * 0.6)), weeks = Math.abs(dist) / mid;
+    if (weeks > 104) return { ...base, state: 'far', rate: Math.sign(rate) * mid };
+    const fast = Math.min(mid + half, Math.max(mid, top) * 1.1), slow = mid - half, on = r => key(from + Math.abs(dist) / r * 7);
+    return { ...base, state: 'ok', rate: Math.round(Math.sign(rate) * mid * 100) / 100, mid, fast, slow, capped, weeks, date: on(mid), early: on(fast), late: on(slow), inTime: goalDate ? on(mid) <= goalDate : null };
+  }
+
+  const api = { ACTIVITY, GOALS, ACTIVITIES, INTENSITY, bmr, targets, safety, stepsKcal, activityKcal, weightTrend, forecast, dayBonus };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HFCalc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
