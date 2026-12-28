@@ -50,7 +50,7 @@
   let ptab = 'posts';
   async function renderOwn() {
     const me = S().me, tabs = $('#profTabs'), si = HF.streakInfo();
-    $('#profFlame').innerHTML = HFMedals.shelf();
+    $('#profFlame').innerHTML = HFMedals.shelf(); HFAlbum.renderCard();
     tabs.hidden = !me; $('#profHandle').hidden = !me; $('#profStats').hidden = !me;
     if (!me) { $('#profPosts').hidden = true; $('#profParams').hidden = false; $('#profProgress').hidden = false; return; }
     $('#profHandle').textContent = '@' + me.username;
@@ -93,9 +93,10 @@
           ${u.id !== S().me?.id ? '<button class="btn btn-ghost btn-sm" id="uvTomato" aria-label="Кинуть помидор: напомнить записать еду">🍅 Помидор</button>' : ''}
         </div>
         ${u.iCoach || (S().me?.admin && u.id !== S().me.id) ? '<section class="cd" id="coachDiary"></section>' : ''}
+        <div class="uv-album" id="uvAlbum"><div class="alb-card ghost"></div></div>
         <div class="uv-grid">${r.posts.length ? grid(r.posts, '') + (!r.visible && u.postsCount > r.posts.length ? '<p class="sub small grid-note">Остальные публикации видят только друзья</p>' : '')
           : r.visible || !u.postsCount ? grid([], 'Пока нет публикаций') : '<div class="grid-empty"><svg><use href="#i-grid"/></svg><p>Публикации видны только друзьям</p></div>'}</div>`;
-      bindGrid($('#uvBody'));
+      bindGrid($('#uvBody')); HFAlbum.mountUser($('#uvAlbum'), u);
       if ($('#coachDiary')) { renderDiary(u, cdDays); if (toDiary) setTimeout(() => $('#coachDiary')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); }
       $('#uvChat')?.addEventListener('click', () => { HF.closeDialog(uv); S().openChat(u); });
       $('#uvTomato')?.addEventListener('click', e => S().throwTomato(u.id, u.name, e.currentTarget));

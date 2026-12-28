@@ -95,6 +95,7 @@
       catch { ok = false; }
     }
     window.HFMedals?.later(2600);   // новая медаль покажется сама, когда экран свободен
+    window.HFAlbum?.later();     // за огонёк и дни в норме дают наборы стикеров
     window.HFSocial?.onSave();   // в облако — в любом случае, даже если телефон не смог записать у себя
     return ok;
   }
@@ -155,6 +156,8 @@
     out.settings.bestStreak = Math.max(out.settings.bestStreak || 0, rem.settings?.bestStreak || 0);
     // медали с двух телефонов складываются, дата берётся самая ранняя
     const md = { ...(rem.settings?.medals || {}) }; for (const [id, k] of Object.entries(out.settings.medals || {})) md[id] = md[id] && md[id] < k ? md[id] : k; if (Object.keys(md).length) out.settings.medals = md;
+    // журнал: наборы складываются, раскладка стикеров берётся та, что новее
+    if (local.settings?.album || rem.settings?.album) out.settings.album = HFAlbumCore.merge(local.settings?.album, rem.settings?.album);
     out.tomb = [...tomb].slice(-1000);
     return out;
   }
@@ -2053,6 +2056,6 @@ if (!draft.editing) $('#saveLbl').textContent = n > 1 ? innerWidth < 360 ? `До
   // приветствие с огоньком: раз в день, когда дневник загружен; повторно — если приложение вернули на следующий день
   const greet = ms => setTimeout(() => HFFlame.daily(), ms);
   Promise.resolve(hydratedP).then(() => greet(900), () => greet(900));
-  Promise.resolve(hydratedP).catch(() => {}).then(() => document.fonts?.load('700 40px Onest', 'Я1')).catch(() => {}).then(() => HFMedals.later(3000));
+  Promise.resolve(hydratedP).catch(() => {}).then(() => document.fonts?.load('700 40px Onest', 'Я1')).catch(() => {}).then(() => { HFMedals.later(3000); HFAlbum.badge(); HFAlbum.later(4500); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (rollDay()) render(); greet(500); } });
 })();

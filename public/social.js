@@ -120,6 +120,7 @@
       try { body.avatar = (await uploadImage(p.avatar)).id; } catch (e) { logError('avatar', e); }
     }
     try { me = { ...me, ...(await api('/api/me', { method: 'PATCH', body })).me }; } catch {}
+    window.HFAlbum?.send();
   }
   function stats() {
     const s = HF.streakInfo(), d = new Date(); let w = 0;

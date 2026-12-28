@@ -232,6 +232,7 @@
         <div class="prof-stats" id="profStats" hidden></div>
       </div>
 
+      <div id="profAlbum" class="prof-album"></div>
       <div class="seg prof-tabs" id="profTabs" role="radiogroup" aria-label="Разделы профиля" hidden>
         <button role="radio" data-ptab="posts" aria-checked="true">Публикации</button>
         <button role="radio" data-ptab="progress" aria-checked="false">Прогресс</button>
@@ -593,6 +594,36 @@
     </div>
   </div>
 
+  <!-- Журнал со стикерами -->
+  <div class="uview alb-view" id="albumView" role="dialog" aria-modal="true" aria-labelledby="albTitle" hidden>
+    <header class="chat-top alb-top">
+      <button class="icon-btn" id="albBack" aria-label="Назад"><svg><use href="#i-back"/></svg></button>
+      <p class="chat-name" id="albTitle">Мой журнал</p>
+      <button type="button" class="alb-coll" id="albInfo"><svg aria-hidden="true"><use href="#i-grid"/></svg><span id="albCount"></span></button>
+    </header>
+    <div class="alb-body">
+      <div class="alb-desk"><div class="alb-stage" id="albStage"><div class="alb-page" id="albPage"></div></div></div>
+      <div class="alb-nav"><button class="icon-btn" id="albPrev" aria-label="Предыдущая страница"><svg><use href="#i-back"/></svg></button><span id="albNum" aria-live="polite"></span><button class="icon-btn alb-fwd" id="albNext" aria-label="Следующая страница"><svg><use href="#i-back"/></svg></button></div>
+      <div class="alb-tray" id="albTray" aria-label="Стикеры, которые можно наклеить"></div>
+      <div class="alb-tools" id="albTools" hidden><button type="button" class="btn btn-ghost" id="albPeel">Отклеить</button><button type="button" class="btn btn-ghost" id="albUp">Наверх</button><button type="button" class="btn btn-primary" id="albDone">Готово</button></div>
+    </div>
+  </div>
+
+  <!-- Раскрытие набора стикеров -->
+  <div class="uview pack-view" id="packView" role="dialog" aria-modal="true" aria-labelledby="pkTitle" hidden>
+    <header class="pk-top-bar"><p id="pkTitle"></p><button class="icon-btn" id="pkClose" aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></header>
+    <div class="pk-stage" id="pkStage"></div>
+    <div class="pk-foot"><p id="pkHint" aria-live="polite"></p><div class="pk-acts" id="pkActs"></div></div>
+  </div>
+
+  <div class="sheet-wrap" id="albInfoSheet" hidden>
+    <div class="scrim" data-close></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="albInfoTitle">
+      <div class="sheet-head"><h2 class="h2" id="albInfoTitle">Коллекция</h2><button class="icon-btn" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body" id="albInfoBody"></div>
+    </section>
+  </div>
+
   <!-- User profile -->
   <div class="uview" id="userView" role="dialog" aria-modal="true" aria-labelledby="uvHandle" hidden>
     <header class="chat-top uv-top">
@@ -809,6 +840,9 @@
   <script src="/flame.js"></script>
   <script src="/medals.js"></script>
   <script src="/charts.js"></script>
+  <script src="/stickers.js"></script>
+  <script src="/album-core.js"></script>
+  <script src="/album.js"></script>
   <script src="/app.js"></script>
   <script src="/social.js"></script>
   <script src="/share.js"></script>

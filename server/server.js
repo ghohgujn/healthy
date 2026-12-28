@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { loadVapid, sendPush } from './push.js';
+import { cleanAlbum } from './album.js';
 import { localMinute, usualMealTimes, dueReminder, cleanPrefs, plainDash } from './reminders.js';
 import { createRequire } from 'node:module';
 import { gzip, brotliCompress, constants as ZC } from 'node:zlib';
@@ -114,6 +115,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS user_prefs (user_id INTEGER PRIMARY KEY, dat
 CREATE TABLE IF NOT EXISTS tomatoes (id INTEGER PRIMARY KEY, sender INTEGER NOT NULL, recipient INTEGER NOT NULL, day TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, UNIQUE (sender, recipient, day));
 CREATE INDEX IF NOT EXISTS tomatoes_to ON tomatoes (recipient, seen);
 CREATE TABLE IF NOT EXISTS board (user_id INTEGER NOT NULL, month TEXT NOT NULL, norm INTEGER NOT NULL, logged INTEGER NOT NULL, pct INTEGER, updated INTEGER NOT NULL, PRIMARY KEY (user_id, month));
+CREATE TABLE IF NOT EXISTS albums (user_id INTEGER PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS board_month ON board (month, norm DESC);`);
 db.exec('PRAGMA optimize');
 const now = () => Date.now();
@@ -125,7 +127,7 @@ function syncDigest(data) {
   const hl = data.health && typeof data.health === 'object' ? data.health : {};
   for (const k of Object.keys(hl).sort().slice(-10)) health[k] = hl[k];
   const { avatar, ...profile } = data.profile && typeof data.profile === 'object' ? data.profile : {};
-  return JSON.stringify({ days, health, settings: data.settings && typeof data.settings === 'object' ? data.settings : {}, profile, weights: (Array.isArray(data.weights) ? data.weights : []).slice(-120) });
+  return JSON.stringify({ days, health, settings: data.settings && typeof data.settings === 'object' ? { ...data.settings, album: undefined } : {}, profile, weights: (Array.isArray(data.weights) ? data.weights : []).slice(-120) });
 }
 { // разовая миграция старых строк users.sync → user_sync + дайджест
   const ids = db.prepare('SELECT id FROM users WHERE sync IS NOT NULL').all().map(r => r.id), one = db.prepare('SELECT sync, sync_at FROM users WHERE id = ?');
@@ -1166,6 +1168,14 @@ async function api(req, res, url) {
     const t = randomBytes(18).toString('base64url'); q('UPDATE users SET health_token = ? WHERE id = ?').run(t, me.id);
     return send(res, 200, { healthToken: t });
   }
+  // журнал со стикерами: хозяин присылает раскладку, смотреть может любой, кто вошёл
+  if (p === '/api/album' && M === 'PUT') {
+    rate('album:' + me.id, 240, 600_000);
+    q('INSERT INTO albums (user_id, data, at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, at = excluded.at').run(me.id, JSON.stringify(cleanAlbum(await json(req, 32_000))), now());
+    return send(res, 200, { ok: true });
+  }
+  const al = /^\/api\/users\/(\d+)\/album$/.exec(p);
+  if (al && M === 'GET') { const a = q('SELECT data FROM albums WHERE user_id = ?').get(Number(al[1])); return send(res, 200, { album: a ? JSON.parse(a.data) : null }); }
   if (p === '/api/sync' && M === 'PUT') {
     rate('sync:' + me.id, 120, 600_000);
     const raw = (await readBody(req, 8_000_000)).toString('utf8');
@@ -1455,7 +1465,7 @@ async function staticFile(file) {
    Такой адрес не меняется, пока не поменялся сам файл, — браузер и service worker берут его с телефона
    без единого запроса к серверу. По сети при запуске идёт только сама страница. */
 const INDEX = join(ROOT, 'index.html');
-const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'gl.js', 'rings.js', 'flame.js', 'medals.js', 'charts.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
+const SHELL_ASSETS = ['boot.js', 'tokens.css', 'app.css', 'config.js', 'calc.js', 'gl.js', 'rings.js', 'flame.js', 'medals.js', 'charts.js', 'stickers.js', 'album-core.js', 'album.js', 'app.js', 'social.js', 'share.js', 'onboarding.js', 'posts.js', 'reports.js', 'advisor.js'];
 async function versionAssets(html) {
   for (const a of SHELL_ASSETS) {
     let f; try { f = await staticFile(join(ROOT, a)); } catch { continue; }
