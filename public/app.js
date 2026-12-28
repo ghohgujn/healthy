@@ -196,22 +196,31 @@
     }
   }
 
+  // нажали на кольцо или на белки/жиры/углеводы: в центре круга на пару секунд их остаток вместо калорий
+  let macroPick = '', macroTimer = 0;
+  const MACRO_OF = { p: 'белка', f: 'жиров', c: 'углеводов' };
+  function pickMacro(m) {
+    clearTimeout(macroTimer); macroPick = m === macroPick ? '' : m; window.HFRings?.pick(macroPick); renderSummary();
+    if (macroPick) macroTimer = setTimeout(() => { macroPick = ''; window.HFRings?.pick(''); renderSummary(); }, 3500);
+  }
+  document.querySelectorAll('.mc').forEach(b => { b.onclick = () => pickMacro(b.dataset.m); });
+  $('#calOrb').addEventListener('click', e => { const m = window.HFRings?.at(e); if (m || macroPick) pickMacro(m || macroPick); });
   function renderSummary() {
     const s = db.settings, t = dayTotals(selected), bonus = actKcal(selected), goal = s.goal + bonus, left = goal - t.kcal;
     $('#actLine').hidden = !bonus; $('#actLine').textContent = `+${bonus} ккал за активность (≈)`;
     $('#setupBanner').hidden = db.profile.configured;
-    const num = $('#calLeft');
-    tween(num, Math.abs(left)); num.classList.toggle('over', left < 0);
-    $('#calTitleTxt').textContent = left < 0 ? 'ккал сверх цели' : 'ккал осталось';
-    $('#calEaten').textContent = `${r0(t.kcal)} из ${goal}`;
-    window.HFOrb?.set($('#calOrb'), t.kcal / goal);
-    for (const [m, goal] of [['p', s.p], ['f', s.f], ['c', s.c + Math.round(bonus / 4)]]) {
-      const card = document.querySelector(`.macro[data-m="${m}"]`);
-      card.querySelector('.macro-val').innerHTML = `<b>${r0(t[m])}</b> / ${goal}`;
-      const fr = goal ? t[m] / goal : 0, d = r0(goal - t[m]);
-      window.HFLiquid?.set(card.querySelector('.ball'), fr);
-      card.querySelector('.macro-left').textContent = d > 0 ? `ещё ${d} г` : d < 0 ? `+${-d} г` : 'ровно норма';
+    $('#calEaten').textContent = `Съедено ${r0(t.kcal)} из ${goal}`;
+    const goals = { p: s.p, f: s.f, c: s.c + Math.round(bonus / 4) }, fr = {};
+    for (const m in goals) {
+      const b = document.querySelector(`.mc[data-m="${m}"]`), d = r0(goals[m] - t[m]);
+      fr[m] = goals[m] ? t[m] / goals[m] : 0;
+      b.querySelector('.mc-v').textContent = r0(t[m]); b.querySelector('small').textContent = d < 0 ? `лишних ${-d}` : `из ${goals[m]}`;
+      b.setAttribute('aria-pressed', String(macroPick === m));
     }
+    const v = macroPick ? r0(goals[macroPick] - t[macroPick]) : left, num = $('#calLeft');
+    tween(num, Math.abs(v)); num.classList.toggle('over', v < 0);
+    $('#calTitleTxt').textContent = macroPick ? `г ${MACRO_OF[macroPick]} ${v < 0 ? 'лишних' : 'осталось'}` : v < 0 ? 'ккал сверх цели' : 'ккал осталось';
+    window.HFRings?.set($('#calOrb'), goal ? t.kcal / goal : 0, fr);
   }
 
   const GLASS = 'M3 3h22l-2.6 30.2a3 3 0 0 1-3 2.8H8.6a3 3 0 0 1-3-2.8z';
@@ -279,7 +288,7 @@
       p.animate([{ transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 }, { transform: `translate(calc(-50% + ${dx * 0.35 + side}px), calc(-50% + ${dy * 0.45}px)) scale(1.3)`, opacity: 1, offset: 0.45 }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.3)`, opacity: 0.9 }],
         { duration: 760 + (i * 53) % 260, delay: i * 28, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'both' }).finished.then(() => p.remove(), () => p.remove());
     }
-    setTimeout(() => { window.HFOrb?.burst(); window.HFLiquid?.splash(); }, 860);
+    setTimeout(() => { window.HFRings?.burst(); }, 860);
     return true;
   }
   function renderMeals() {
@@ -306,7 +315,7 @@
   }
 
   // рисуем только то, что сейчас на экране; остальное — при переходе на вкладку (showTab вызывает render)
-  function render() { renderTop(); if (tab === 'today') { renderWeek(); renderGoal(); renderSummary(); renderWater(); renderMeals(); const adv = $('#advToday'); if (adv) { adv.hidden = selected !== today(); window.HFAdvisor?.render(); } } if (tab === 'activity') renderActivity(); if (tab === 'profile') renderProfile(); }
+  function render() { renderTop(); if (tab === 'today') { renderWeek(); renderGoal(); renderSummary(); renderWater(); renderMeals(); } if (tab === 'activity') renderActivity(); if (tab === 'profile') renderProfile(); }
 
   /* ---------- цель «ради чего» + кайдзен ----------
      Человек бросает, когда не видит прогресса и забывает, ради чего старается. Поэтому на главном экране:

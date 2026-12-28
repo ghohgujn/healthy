@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Healthy Fit: КБЖУ по фото</title>
   <meta name="description" content="Сфотографируйте еду и получите граммы и КБЖУ за пару секунд. Дневник питания и вода.">
-  <meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0f1110" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0c0b" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2316181c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icon-180.png">
@@ -14,7 +14,6 @@
   <meta name="apple-mobile-web-app-title" content="Healthy Fit">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- шрифт со своего сервера: без запроса к Google из России, кириллица грузится первой -->
-  <link rel="preload" href="/fonts/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/app.css">
   <script src="/boot.js"></script>
@@ -83,6 +82,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-comment" viewBox="0 0 24 24"><path d="M12 4.5c4.7 0 8 3 8 6.8s-3.3 6.8-8 6.8c-1 0-2-.1-2.9-.4L5 19.5l1-3.6c-1.3-1.2-2-2.8-2-4.6 0-3.8 3.3-6.8 8-6.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-heart-o" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-feed" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4.5" y="7.5" width="15" height="12.5" rx="3"/><path d="M7.5 4h9"/></g></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><g fill="currentColor"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></g></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
@@ -119,19 +119,17 @@
       <button class="setup-banner" id="setupBanner" hidden><span><b>Рассчитаем вашу норму</b><small>Цель, рост, вес: 30 секунд</small></span><svg><use href="#i-chev"/></svg></button>
 
       <section class="card cal-card" aria-labelledby="calTitle">
-        <div class="cal-text">
-          <p class="num" id="calLeft">0</p>
-          <h2 id="calTitle" class="cal-label h-ico"><span id="calTitleTxt">ккал осталось</span></h2>
-          <div class="cal-foot"><p class="sub" id="calEaten">съедено 0 из 0</p><button class="link-btn" id="editGoal" aria-label="Изменить цель">Изменить</button></div>
-          <p class="sub act-line" id="actLine" hidden></p>
+        <div class="cal-foot"><p class="sub" id="calEaten">Съедено 0 из 0</p><button class="link-btn" id="editGoal" aria-label="Изменить цель">Изменить</button></div>
+        <div class="rings">
+          <canvas class="orb" id="calOrb" aria-hidden="true"></canvas>
+          <div class="rings-mid"><p class="num" id="calLeft">0</p><h2 id="calTitle" class="cal-label"><span id="calTitleTxt">ккал осталось</span></h2></div>
         </div>
-        <canvas class="orb" id="calOrb" aria-hidden="true"></canvas>
-      </section>
-
-      <section class="macros" aria-label="Белки, жиры, углеводы">
-        <div class="card macro" data-m="p"><p class="macro-name">Белки</p><canvas class="ball" aria-hidden="true"></canvas><p class="macro-val"><b>0</b> / 0</p><p class="macro-left"></p></div>
-        <div class="card macro" data-m="f"><p class="macro-name">Жиры</p><canvas class="ball" aria-hidden="true"></canvas><p class="macro-val"><b>0</b> / 0</p><p class="macro-left"></p></div>
-        <div class="card macro" data-m="c"><p class="macro-name">Углеводы</p><canvas class="ball" aria-hidden="true"></canvas><p class="macro-val"><b>0</b> / 0</p><p class="macro-left"></p></div>
+        <div class="macros" role="group" aria-label="Белки, жиры, углеводы">
+          <button class="mc" type="button" data-m="p" aria-pressed="false"><span class="mc-n">Белки</span><b><span class="mc-v">0</span> г</b><small></small></button>
+          <button class="mc" type="button" data-m="f" aria-pressed="false"><span class="mc-n">Жиры</span><b><span class="mc-v">0</span> г</b><small></small></button>
+          <button class="mc" type="button" data-m="c" aria-pressed="false"><span class="mc-n">Углеводы</span><b><span class="mc-v">0</span> г</b><small></small></button>
+        </div>
+        <p class="sub act-line" id="actLine" hidden></p>
       </section>
 
       <section class="card water" aria-labelledby="waterTitle">
@@ -148,8 +146,6 @@
         <div class="glasses" id="glasses" role="group" aria-label="Стаканы воды"></div>
         <div class="water-bar" aria-hidden="true"><span id="waterBarFill"></span></div>
       </section>
-
-      <section class="card adv" id="advToday" aria-live="polite"></section>
 
       <section class="meals" aria-labelledby="mealsTitle">
         <div class="meals-head"><h2 id="mealsTitle" class="h2 meals-title">Приёмы пищи</h2></div>
@@ -308,7 +304,7 @@
 
     <nav class="tabbar" aria-label="Разделы">
       <button class="tabbtn" data-tab="today" aria-current="page"><svg><use href="#i-home"/></svg><span>Сегодня</span></button>
-      <button class="tabbtn" data-tab="feed"><svg><use href="#i-spark"/></svg><span>Лента</span></button>
+      <button class="tabbtn" data-tab="feed"><svg><use href="#i-feed"/></svg><span>Лента</span></button>
       <span class="tab-gap" aria-hidden="true"></span>
       <button class="tabbtn" data-tab="chats"><svg><use href="#i-chat"/></svg><span>Чаты</span><i class="badge" id="chatBadge" hidden></i></button>
       <button class="tabbtn" data-tab="profile"><svg><use href="#i-user"/></svg><span>Профиль</span></button>
@@ -802,8 +798,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/calc.js"></script>
   <script src="/gl.js"></script>
-  <script src="/orb.js"></script>
-  <script src="/liquid.js"></script>
+  <script src="/rings.js"></script>
   <script src="/flame.js"></script>
   <script src="/medals.js"></script>
   <script src="/app.js"></script>

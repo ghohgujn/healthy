@@ -144,7 +144,7 @@
     const me = S()?.me, c = getCache(scope), fresh = c && (scope === 'month' ? c.day === HF.today() || Date.now() - c.r.at < 3 * 864e5 : c.day === HF.today());
     const title = scope === 'today' ? 'Фит · советник' : 'Фит · разбор месяца';
     const head = `<div class="adv-head"><div><h2 class="h2">${title}</h2>
-      <p class="sub">${busy[scope] ? 'думаю над вашими цифрами…' : fresh ? `ответил в ${hm(c.r.at)}` : 'персональный ИИ-нутрициолог'}</p></div>
+      <p class="sub">${busy[scope] ? 'думаю над вашими цифрами…' : fresh ? `ответил в ${hm(c.r.at)}` : 'по вашим записям'}</p></div>
       ${scope === 'today' && me ? '<button type="button" class="adv-chat" data-adv-chat aria-label="Открыть чат с Фитом"><svg aria-hidden="true"><use href="#i-chat"/></svg></button>' : ''}</div>`;
     const quick = q => `<div class="adv-quick">${QUICK[scope].map(x => `<button type="button" class="adv-q" data-ask="${esc(x)}">${esc(x)}</button>`).join('')}</div>
       <form class="adv-ask"><input class="input" maxlength="160" placeholder="${scope === 'today' ? 'Спросите своё: можно ли пиццу вечером?' : 'Спросите про свой месяц…'}" aria-label="Свой вопрос советнику" value="${esc(q || '')}"><button class="adv-mic" type="button" aria-label="Спросить голосом" aria-pressed="false"><svg><use href="#i-mic"/></svg></button><button class="adv-send" type="submit" aria-label="Спросить"><svg><use href="#i-send"/></svg></button></form>`;

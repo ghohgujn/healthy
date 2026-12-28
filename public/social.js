@@ -428,14 +428,16 @@
       rq.appendChild(d);
     }
     const list = $('#chatList'); list.innerHTML = '';
-    if (!chats.length) list.innerHTML = `<li class="sub chat-empty">Пока нет сообщений. Позовите друга по ссылке кнопкой «Позвать» выше или найдите по логину. Еду можно отправить другу прямо из дневника.</li>`;
-    for (const c of chats) {
+    // Фит всегда первый: на главной его нет, и найти его можно только здесь
+    const fitChat = chats.find(c => c.peer.bot) || (fitUser && { peer: fitUser });
+    for (const c of [...(fitChat ? [fitChat] : []), ...chats.filter(c => !c.peer.bot)]) {
       const li = document.createElement('li'), b = document.createElement('button'); b.className = 'chat-row' + (c.unread ? ' unread' : '') + (c.peer.bot ? ' is-bot' : '');
-      b.innerHTML = `${avaHTML(c.peer)}<span class="cr-main"><b>${esc(c.peer.name)} ${flameBadge(c.peer.flame)}</b><small>${c.last.from === me.id ? 'Вы: ' : ''}${esc(preview(c.last))}</small></span>
-        <span class="cr-side"><small>${timeAgo(c.last.created)}</small>${c.unread ? `<i class="dot">${c.unread}</i>` : ''}</span>`;
+      b.innerHTML = `${avaHTML(c.peer)}<span class="cr-main"><b>${esc(c.peer.name)} ${flameBadge(c.peer.flame)}</b><small>${c.last ? (c.last.from === me.id ? 'Вы: ' : '') + esc(preview(c.last)) : 'Спросите, что съесть сегодня'}</small></span>
+        <span class="cr-side"><small>${c.last ? timeAgo(c.last.created) : ''}</small>${c.unread ? `<i class="dot">${c.unread}</i>` : ''}</span>`;
       b.onclick = () => openChat(c.peer);
       li.appendChild(b); list.appendChild(li);
     }
+    if (!chats.length) list.insertAdjacentHTML('beforeend', `<li class="sub chat-empty">Пока нет сообщений. Позовите друга по ссылке кнопкой «Позвать» выше или найдите по логину. Еду можно отправить другу прямо из дневника.</li>`);
   }
   let searchT;
   $('#userSearch').addEventListener('input', e => {

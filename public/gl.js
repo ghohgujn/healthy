@@ -260,11 +260,11 @@ window.HFGL = (() => {
         const [w, h] = this.size(2.5); this.born ||= ms;
         if (this.res < 1024 && ms - this.born > 700 && !this.drag) this.res = 1024;
         if (!this.drag && !calm.matches) { const far = this.home - this.ry; this.vy += (far * 17 - this.vy * 5.2) * dt; this.ry += this.vy * dt; this.rx += -this.rx * Math.min(1, dt * 4); }
-        const idle = calm.matches || this.drag ? 0 : Math.sin(ms / 1400) * 0.17, tl = (window.HFLiquid?.state.tilt || 0) * 0.7;
+        const idle = calm.matches || this.drag ? 0 : Math.sin(ms / 1400) * 0.17, tl = (window.HFTilt?.value || 0) * 0.7;
         if (!medal(this.x, w, h, spec, { rx: this.rx + (calm.matches ? 0 : Math.sin(ms / 1900) * 0.06), ry: this.ry + idle + tl, n: this.res, got })) flatMedal(this.x, w, h, spec, got);
         return;
       }
-      if (!this.still) { const [w, h] = this.size(); if (!medal(this.x, w, h, spec, { rx: 0.1, ry: Math.sin(ms / 1500 + this.seed) * 0.42 + (window.HFLiquid?.state.tilt || 0) * 0.6, got })) flatMedal(this.x, w, h, spec, got); return; }
+      if (!this.still) { const [w, h] = this.size(); if (!medal(this.x, w, h, spec, { rx: 0.1, ry: Math.sin(ms / 1500 + this.seed) * 0.42 + (window.HFTilt?.value || 0) * 0.6, got })) flatMedal(this.x, w, h, spec, got); return; }
       const [w, h] = this.size(), key = `${spec.id}|${got}|${w}|${isDark()}`; let c = thumbs.get(key);
       if (!c) { c = document.createElement('canvas'); c.width = w; c.height = h; const cx = c.getContext('2d'); if (!medal(cx, w, h, spec, { rx: 0.12, ry: -0.3, got })) flatMedal(cx, w, h, spec, got); if (thumbs.size > 90) thumbs.clear(); thumbs.set(key, c); }
       this.x.drawImage(c, 0, 0);
